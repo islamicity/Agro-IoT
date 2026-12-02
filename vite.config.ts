@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, type Plugin, type ResolvedConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
@@ -98,6 +98,34 @@ export default defineConfig(() => {
           }
         },
       },
+      ((): Plugin => {
+        let hmrDisabled = process.env.DISABLE_HMR === 'true';
+        return {
+          name: 'disable-hmr-websocket',
+          apply: 'serve',
+          enforce: 'post',
+          configResolved(config: ResolvedConfig) {
+            hmrDisabled =
+              hmrDisabled ||
+              config.server.hmr === false ||
+              config.server.ws === false;
+          },
+          transform(code: string, id: string) {
+            if (!hmrDisabled) return null;
+            const cleanId = id.split('?')[0].replace(/\\/g, '/');
+            if (!cleanId.endsWith('/vite/dist/client/client.mjs')) return null;
+            const noopTransport =
+              'const transport = normalizeModuleRunnerTransport({ connect() {}, disconnect() {}, send() {} });';
+            return {
+              code: code.replace(
+                /const transport = normalizeModuleRunnerTransport\(\(\(\) => \{[\s\S]*?\}\)\(\)\);/,
+                noopTransport
+              ),
+              map: null,
+            };
+          },
+        };
+      })(),
     ],
     resolve: {
       alias: {

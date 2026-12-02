@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Mail, Send } from 'lucide-react';
+import { CheckCircle2, FileDown, Mail, Send } from 'lucide-react';
 import {
   CoopLedgerEntry,
   DailyRevenuePoint,
@@ -7,8 +7,54 @@ import {
   MonthlySalesPoint,
 } from '../../types/platform';
 import { TRANSLATIONS } from '../../lib/i18n';
+import { exportSalesPerformancePDF } from '../../lib/exports';
 import { DailyRevenueBarChart, MonthlyPerformanceChart } from '../Charts';
 import { ExportToolbar } from '../ExportToolbar';
+
+const FINANCE_PDF_COPY: Record<
+  Language,
+  {
+    downloadSummaryPdf: string;
+    summaryTitle: string;
+    totalMonthlyLabel: string;
+    farmerShareLabel: string;
+    sevenDayRevenueLabel: string;
+    settledApiLabel: string;
+    downloadedPrefix: string;
+    pagesWord: string;
+  }
+> = {
+  id: {
+    downloadSummaryPdf: 'Unduh Ringkasan Penjualan (PDF)',
+    summaryTitle: 'Ringkasan Performa Penjualan Siap Ekspor PDF',
+    totalMonthlyLabel: 'Akumulasi Penjualan Bulanan',
+    farmerShareLabel: 'Bagi Hasil Petani (80%)',
+    sevenDayRevenueLabel: 'Pendapatan 7 Hari Terakhir',
+    settledApiLabel: 'Pencairan Lunas API Bank',
+    downloadedPrefix: 'Laporan PDF lokal berhasil diunduh:',
+    pagesWord: 'halaman',
+  },
+  en: {
+    downloadSummaryPdf: 'Download Sales Summary (PDF)',
+    summaryTitle: 'Sales Performance Summary Ready for PDF Export',
+    totalMonthlyLabel: 'Cumulative Monthly Sales',
+    farmerShareLabel: 'Farmer Profit Share (80%)',
+    sevenDayRevenueLabel: 'Last 7-Day Revenue',
+    settledApiLabel: 'Settled Bank API Payouts',
+    downloadedPrefix: 'Local PDF report downloaded:',
+    pagesWord: 'pages',
+  },
+  ar: {
+    downloadSummaryPdf: 'تنزيل ملخص المبيعات (PDF)',
+    summaryTitle: 'ملخص أداء المبيعات الجاهز للتصدير PDF',
+    totalMonthlyLabel: 'إجمالي المبيعات الشهرية',
+    farmerShareLabel: 'حصة أرباح المزارعين (80%)',
+    sevenDayRevenueLabel: 'إيرادات آخر 7 أيام',
+    settledApiLabel: 'المدفوعات البنكية المكتملة',
+    downloadedPrefix: 'تم تنزيل تقرير PDF محلياً:',
+    pagesWord: 'صفحات',
+  },
+};
 
 interface CooperativeFinanceViewProps {
   lang: Language;
@@ -34,14 +80,21 @@ export const CooperativeFinanceView: React.FC<CooperativeFinanceViewProps> = ({
   onSendWeeklyEmail,
 }) => {
   const t = TRANSLATIONS[lang];
+  const pdfCopy = FINANCE_PDF_COPY[lang];
   const [memberName, setMemberName] = useState('Kelompok Tani Jamur Bogor 01');
   const [amountIdr, setAmountIdr] = useState('2500000');
   const [reportEmail, setReportEmail] = useState(adminEmail || 'tamankuliner.islamicity@gmail.com');
   const [emailSentMsg, setEmailSentMsg] = useState<string | null>(null);
+  const [pdfFeedback, setPdfFeedback] = useState<string | null>(null);
 
   const totalSettled = ledger
     .filter((l) => l.status === 'settled')
     .reduce((sum, l) => sum + l.amountIdr, 0);
+
+  const totalMonthlySales = monthlySales.reduce((sum, m) => sum + m.revenueIdr, 0);
+  const totalFarmerShare = monthlySales.reduce((sum, m) => sum + m.coopShareIdr, 0);
+  const sevenDayRevenue = dailyRevenue.reduce((sum, d) => sum + d.revenueIdr, 0);
+  const sevenDayOrders = dailyRevenue.reduce((sum, d) => sum + d.ordersCount, 0);
 
   const handleSettle = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,6 +107,18 @@ export const CooperativeFinanceView: React.FC<CooperativeFinanceViewProps> = ({
     await onSendWeeklyEmail(reportEmail);
     setEmailSentMsg(`Ringkasan mingguan otomatis dikirim ke ${reportEmail}`);
     setTimeout(() => setEmailSentMsg(null), 5000);
+  };
+
+  const handleDownloadSalesPdf = () => {
+    const result = exportSalesPerformancePDF({
+      lang,
+      adminEmail: reportEmail || adminEmail || 'admin@islamicity-kaffah.id',
+      dailyRevenue,
+      monthlySales,
+      ledger,
+    });
+    setPdfFeedback(`${pdfCopy.downloadedPrefix} ${result.filename} (${result.pageCount} ${pdfCopy.pagesWord})`);
+    setTimeout(() => setPdfFeedback(null), 6000);
   };
 
   const exportRows = ledger.map((l) => ({
@@ -74,21 +139,87 @@ export const CooperativeFinanceView: React.FC<CooperativeFinanceViewProps> = ({
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{t.finance.lead}</p>
         </div>
-        <ExportToolbar
-          lang={lang}
-          filename="kaffah_keuangan_koperasi"
-          title="Laporan Keuangan Koperasi & Penyelesaian API Perbankan"
-          subtitle="Islamicity 4B Kaffah Cooperative"
-          columns={[
-            { header: 'Referensi Bank', key: 'referensi' },
-            { header: 'Anggota / Sumber', key: 'anggota' },
-            { header: 'Jenis Transaksi', key: 'jenis' },
-            { header: 'Nominal (IDR)', key: 'jumlah_idr' },
-            { header: 'Status', key: 'status' },
-            { header: 'Waktu', key: 'tanggal' },
-          ]}
-          rows={exportRows}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleDownloadSalesPdf}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-500 transition-colors whitespace-nowrap shrink-0"
+          >
+            <FileDown className="w-3.5 h-3.5" />
+            <span>{pdfCopy.downloadSummaryPdf}</span>
+          </button>
+          <ExportToolbar
+            lang={lang}
+            filename="kaffah_keuangan_koperasi"
+            title="Laporan Keuangan Koperasi & Penyelesaian API Perbankan"
+            subtitle="Islamicity 4B Kaffah Cooperative"
+            columns={[
+              { header: 'Referensi Bank', key: 'referensi' },
+              { header: 'Anggota / Sumber', key: 'anggota' },
+              { header: 'Jenis Transaksi', key: 'jenis' },
+              { header: 'Nominal (IDR)', key: 'jumlah_idr' },
+              { header: 'Status', key: 'status' },
+              { header: 'Waktu', key: 'tanggal' },
+            ]}
+            rows={exportRows}
+          />
+        </div>
+      </div>
+
+      {pdfFeedback && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{pdfFeedback}</span>
+        </div>
+      )}
+
+      {/* Executive Sales Summary Strip (Included in Local jsPDF Export) */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#111921] p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            {pdfCopy.summaryTitle}
+          </h2>
+          <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+            jsPDF · A4 · {monthlySales.length} bln · {dailyRevenue.length} hr · {ledger.length} entri
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#0B1116]">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {pdfCopy.totalMonthlyLabel}
+            </p>
+            <p className="mt-1 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+              Rp {totalMonthlySales.toLocaleString('id-ID')}
+            </p>
+          </div>
+          <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#0B1116]">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {pdfCopy.farmerShareLabel}
+            </p>
+            <p className="mt-1 text-lg font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+              Rp {totalFarmerShare.toLocaleString('id-ID')}
+            </p>
+          </div>
+          <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#0B1116]">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {pdfCopy.sevenDayRevenueLabel}
+            </p>
+            <p className="mt-1 text-lg font-bold font-mono tabular-nums text-sky-600 dark:text-sky-400">
+              Rp {sevenDayRevenue.toLocaleString('id-ID')}
+            </p>
+            <p className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-500">
+              {sevenDayOrders} order
+            </p>
+          </div>
+          <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#0B1116]">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {pdfCopy.settledApiLabel}
+            </p>
+            <p className="mt-1 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+              Rp {totalSettled.toLocaleString('id-ID')}
+            </p>
+          </div>
+        </div>
       </div>
 
       {/* Revenue & Monthly Summary Charts */}

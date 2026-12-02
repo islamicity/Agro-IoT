@@ -54,6 +54,15 @@ export interface TelemetryPoint {
   yieldKg: number;
 }
 
+export interface IotThresholdConfig {
+  enabled: boolean;
+  tempMinC: number;
+  tempMaxC: number;
+  humidityMinPct: number;
+  humidityMaxPct: number;
+  co2MaxPpm: number;
+}
+
 export interface WarehouseItem {
   id: string;
   sku: string;
@@ -186,4 +195,103 @@ export interface OfflineMutation {
   method: 'POST' | 'PATCH';
   payload: Record<string, unknown>;
   createdAt: string;
+}
+
+export interface HarvestChamberForecast {
+  kumbungId: string;
+  kumbungName: string;
+  species: string;
+  growthCyclePhase: string;
+  predictedYieldKg: number;
+  yieldDeltaPct: number;
+  optimalHarvestDay: string;
+  riskLevel: 'low' | 'moderate' | 'high';
+  recommendation: string;
+}
+
+export interface HarvestPredictionAnalysis {
+  model: string;
+  generatedAt: string;
+  totalProjectedKg: number;
+  baselineKg: number;
+  confidencePct: number;
+  optimalWindowDays: string;
+  executiveSummary: string;
+  keyDrivers: string[];
+  chambers: HarvestChamberForecast[];
+}
+
+export interface GrowthAdvisorActuatorPatch {
+  mistingActive?: boolean;
+  exhaustActive?: boolean;
+  uvSterilizerActive?: boolean;
+  autoMode?: boolean;
+  targetTemp?: number;
+  targetHumidity?: number;
+}
+
+export interface GrowthAdvisorSuggestion {
+  id: string;
+  kumbungId: string;
+  kumbungName: string;
+  category: 'misting_cycle' | 'harvest_timing' | 'ventilation_co2' | 'sterilization_uv';
+  priority: 'high' | 'medium' | 'low';
+  title: string;
+  rationale: string;
+  actionSummary: string;
+  expectedYieldGainPct: number;
+  actuatorPatch?: GrowthAdvisorActuatorPatch;
+}
+
+export interface GrowthAdvisorAnalysis {
+  model: string;
+  generatedAt: string;
+  overallStatus: string;
+  suggestions: GrowthAdvisorSuggestion[];
+}
+
+export interface HistoricalCycleRecord {
+  kumbungId: string;
+  cycleNumber: number;
+  cycleLabel: string;
+  plantedDate: string;
+  harvestDate: string;
+  yieldKg: number;
+  biologicalEfficiencyPct: number;
+  cycleDays: number;
+}
+
+export type PredictiveScheduleObjective =
+  | 'balanced_efficiency'
+  | 'max_yield'
+  | 'continuous_supply';
+
+export interface PredictiveKumbungSchedule {
+  kumbungId: string;
+  kumbungName: string;
+  species: string;
+  historicalTrend: 'improving' | 'stable' | 'declining';
+  avgHistoricalYieldKg: number;
+  biologicalEfficiencyPct: number;
+  recommendedAction:
+    | 'harvest_now'
+    | 'prepare_harvest'
+    | 'replant_baglog'
+    | 'rest_sterilize';
+  nextScheduleWindow: string;
+  nextPlantingDate: string;
+  nextHarvestDate: string;
+  expectedYieldGainPct: number;
+  efficiencyRationale: string;
+}
+
+export interface PredictiveAnalyticsResult {
+  model: string;
+  generatedAt: string;
+  objective: PredictiveScheduleObjective;
+  efficiencyGainPct: number;
+  avgBiologicalEfficiencyPct: number;
+  projectedNextCycleKg: number;
+  patternSummary: string;
+  schedules: PredictiveKumbungSchedule[];
 }

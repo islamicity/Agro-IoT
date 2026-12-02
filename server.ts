@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 dotenv.config();
 
@@ -328,6 +330,173 @@ const kumbungs = [
     targetHumidity: 83,
     ownerId: 'system-coop',
     updatedAt: new Date().toISOString(),
+  },
+];
+
+const historicalHarvestCycles = [
+  // Kumbung 01 - Jamur Tiram Putih
+  {
+    kumbungId: 'kmg-01',
+    cycleNumber: 1,
+    cycleLabel: 'Siklus 1',
+    plantedDate: '2026-07-12',
+    harvestDate: '2026-08-14',
+    yieldKg: 132.0,
+    biologicalEfficiencyPct: 76.5,
+    cycleDays: 33,
+  },
+  {
+    kumbungId: 'kmg-01',
+    cycleNumber: 2,
+    cycleLabel: 'Siklus 2',
+    plantedDate: '2026-08-18',
+    harvestDate: '2026-09-19',
+    yieldKg: 139.4,
+    biologicalEfficiencyPct: 79.8,
+    cycleDays: 32,
+  },
+  {
+    kumbungId: 'kmg-01',
+    cycleNumber: 3,
+    cycleLabel: 'Siklus 3',
+    plantedDate: '2026-09-23',
+    harvestDate: '2026-10-24',
+    yieldKg: 144.2,
+    biologicalEfficiencyPct: 82.1,
+    cycleDays: 31,
+  },
+  {
+    kumbungId: 'kmg-01',
+    cycleNumber: 4,
+    cycleLabel: 'Siklus 4',
+    plantedDate: '2026-10-28',
+    harvestDate: '2026-11-28',
+    yieldKg: 147.8,
+    biologicalEfficiencyPct: 84.0,
+    cycleDays: 31,
+  },
+  // Kumbung 02 - Shiitake Organik
+  {
+    kumbungId: 'kmg-02',
+    cycleNumber: 1,
+    cycleLabel: 'Siklus 1',
+    plantedDate: '2026-06-25',
+    harvestDate: '2026-08-02',
+    yieldKg: 108.5,
+    biologicalEfficiencyPct: 71.2,
+    cycleDays: 38,
+  },
+  {
+    kumbungId: 'kmg-02',
+    cycleNumber: 2,
+    cycleLabel: 'Siklus 2',
+    plantedDate: '2026-08-06',
+    harvestDate: '2026-09-12',
+    yieldKg: 114.0,
+    biologicalEfficiencyPct: 74.6,
+    cycleDays: 37,
+  },
+  {
+    kumbungId: 'kmg-02',
+    cycleNumber: 3,
+    cycleLabel: 'Siklus 3',
+    plantedDate: '2026-09-16',
+    harvestDate: '2026-10-23',
+    yieldKg: 110.2,
+    biologicalEfficiencyPct: 72.4,
+    cycleDays: 37,
+  },
+  {
+    kumbungId: 'kmg-02',
+    cycleNumber: 4,
+    cycleLabel: 'Siklus 4',
+    plantedDate: '2026-10-27',
+    harvestDate: '2026-12-01',
+    yieldKg: 109.4,
+    biologicalEfficiencyPct: 71.9,
+    cycleDays: 35,
+  },
+  // Kumbung 03 - Kuping Hitam
+  {
+    kumbungId: 'kmg-03',
+    cycleNumber: 1,
+    cycleLabel: 'Siklus 1',
+    plantedDate: '2026-07-04',
+    harvestDate: '2026-08-09',
+    yieldKg: 89.0,
+    biologicalEfficiencyPct: 69.5,
+    cycleDays: 36,
+  },
+  {
+    kumbungId: 'kmg-03',
+    cycleNumber: 2,
+    cycleLabel: 'Siklus 2',
+    plantedDate: '2026-08-13',
+    harvestDate: '2026-09-17',
+    yieldKg: 92.6,
+    biologicalEfficiencyPct: 72.1,
+    cycleDays: 35,
+  },
+  {
+    kumbungId: 'kmg-03',
+    cycleNumber: 3,
+    cycleLabel: 'Siklus 3',
+    plantedDate: '2026-09-21',
+    harvestDate: '2026-10-25',
+    yieldKg: 94.1,
+    biologicalEfficiencyPct: 73.8,
+    cycleDays: 34,
+  },
+  {
+    kumbungId: 'kmg-03',
+    cycleNumber: 4,
+    cycleLabel: 'Siklus 4',
+    plantedDate: '2026-10-30',
+    harvestDate: '2026-12-01',
+    yieldKg: 95.8,
+    biologicalEfficiencyPct: 75.0,
+    cycleDays: 32,
+  },
+  // Kumbung 04 - Jamur Merang
+  {
+    kumbungId: 'kmg-04',
+    cycleNumber: 1,
+    cycleLabel: 'Siklus 1',
+    plantedDate: '2026-08-10',
+    harvestDate: '2026-09-05',
+    yieldKg: 162.0,
+    biologicalEfficiencyPct: 80.1,
+    cycleDays: 26,
+  },
+  {
+    kumbungId: 'kmg-04',
+    cycleNumber: 2,
+    cycleLabel: 'Siklus 2',
+    plantedDate: '2026-09-09',
+    harvestDate: '2026-10-04',
+    yieldKg: 168.5,
+    biologicalEfficiencyPct: 82.4,
+    cycleDays: 25,
+  },
+  {
+    kumbungId: 'kmg-04',
+    cycleNumber: 3,
+    cycleLabel: 'Siklus 3',
+    plantedDate: '2026-10-08',
+    harvestDate: '2026-11-02',
+    yieldKg: 171.2,
+    biologicalEfficiencyPct: 83.8,
+    cycleDays: 25,
+  },
+  {
+    kumbungId: 'kmg-04',
+    cycleNumber: 4,
+    cycleLabel: 'Siklus 4',
+    plantedDate: '2026-11-06',
+    harvestDate: '2026-12-01',
+    yieldKg: 166.4,
+    biologicalEfficiencyPct: 81.2,
+    cycleDays: 25,
   },
 ];
 
@@ -842,6 +1011,7 @@ async function startServer() {
 
     res.json({
       kumbungs,
+      harvestHistory: historicalHarvestCycles,
       inventory,
       orders,
       blockchainEvents,
@@ -1439,10 +1609,911 @@ async function startServer() {
     });
   });
 
+  // Create notification (e.g. IoT threshold alert)
+  app.post('/api/notifications', (req: Request, res: Response) => {
+    const { title, message, severity, channel, target } = req.body as {
+      title?: string;
+      message?: string;
+      severity?: 'info' | 'warning' | 'critical';
+      channel?: 'push' | 'whatsapp' | 'email' | 'system';
+      target?: string;
+    };
+
+    if (
+      typeof title !== 'string' ||
+      !title.trim() ||
+      typeof message !== 'string' ||
+      !message.trim()
+    ) {
+      res.status(400).json({ error: 'Notification title and message are required' });
+      return;
+    }
+
+    const allowedSeverity: Array<'info' | 'warning' | 'critical'> = ['info', 'warning', 'critical'];
+    const allowedChannel: Array<'push' | 'whatsapp' | 'email' | 'system'> = [
+      'push',
+      'whatsapp',
+      'email',
+      'system',
+    ];
+
+    const record: NotificationRecord = {
+      id: `notif-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      channel: channel && allowedChannel.includes(channel) ? channel : 'system',
+      severity: severity && allowedSeverity.includes(severity) ? severity : 'warning',
+      title: title.trim().slice(0, 140),
+      message: message.trim().slice(0, 400),
+      target: typeof target === 'string' && target.trim() ? target.trim().slice(0, 80) : undefined,
+      read: false,
+      createdAt: new Date().toISOString(),
+    };
+
+    notifications.unshift(record);
+    if (notifications.length > 60) {
+      notifications.length = 60;
+    }
+    res.status(201).json({ notification: record });
+  });
+
   // Mark notifications read
   app.post('/api/notifications/read-all', (_req: Request, res: Response) => {
     for (const n of notifications) n.read = true;
     res.json({ ok: true });
+  });
+
+  // Server-side Gemini AI Harvest Yield Prediction Analysis
+  app.post('/api/ai/harvest-prediction', async (req: Request, res: Response) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+      res.status(503).json({
+        error:
+          'GEMINI_API_KEY belum dikonfigurasi pada server. Periksa panel Settings > Secrets.',
+      });
+      return;
+    }
+
+    const { lang, telemetryHistory, growthCycleFocus } = req.body as {
+      lang?: 'id' | 'en' | 'ar';
+      telemetryHistory?: Array<{
+        time?: string;
+        temperature?: number;
+        humidity?: number;
+        co2Ppm?: number;
+        yieldKg?: number;
+      }>;
+      growthCycleFocus?: string;
+    };
+
+    const targetLang = lang === 'en' || lang === 'ar' ? lang : 'id';
+    const languageName =
+      targetLang === 'en' ? 'English' : targetLang === 'ar' ? 'Arabic' : 'Indonesian';
+
+    const sanitizedTelemetry = Array.isArray(telemetryHistory)
+      ? telemetryHistory.slice(-24).map((pt) => ({
+          time: typeof pt.time === 'string' ? pt.time.slice(0, 24) : '',
+          temperature: typeof pt.temperature === 'number' ? Number(pt.temperature.toFixed(1)) : 24,
+          humidity: typeof pt.humidity === 'number' ? Number(pt.humidity.toFixed(1)) : 85,
+          co2Ppm: typeof pt.co2Ppm === 'number' ? Math.round(pt.co2Ppm) : 700,
+          yieldKg: typeof pt.yieldKg === 'number' ? Number(pt.yieldKg.toFixed(1)) : 0,
+        }))
+      : [];
+
+    const cycleFocus =
+      typeof growthCycleFocus === 'string' && growthCycleFocus.trim()
+        ? growthCycleFocus.trim().slice(0, 80)
+        : 'All Mushroom Growth Cycles';
+
+    const baselineKg = Number(
+      kumbungs.reduce((sum, k) => sum + k.estimatedYieldKg, 0).toFixed(1),
+    );
+
+    const promptPayload = {
+      analysisContext: {
+        requestedLanguage: languageName,
+        growthCycleFocus: cycleFocus,
+        currentTimestamp: new Date().toISOString(),
+        baselineProjectedYieldKg: baselineKg,
+      },
+      chambers: kumbungs.map((k) => ({
+        id: k.id,
+        name: k.name,
+        location: k.location,
+        species: k.species,
+        currentTempC: k.temperature,
+        targetTempC: k.targetTemp,
+        currentHumidityPct: k.humidity,
+        targetHumidityPct: k.targetHumidity,
+        co2Ppm: k.co2Ppm,
+        lightLux: k.lux,
+        substrateMoisturePct: k.substrateMoisture,
+        harvestReadinessPct: k.harvestReadinessPct,
+        baselineEstimatedYieldKg: k.estimatedYieldKg,
+        actuators: {
+          mistingActive: k.mistingActive,
+          exhaustActive: k.exhaustActive,
+          uvSterilizerActive: k.uvSterilizerActive,
+          autoMode: k.autoMode,
+        },
+      })),
+      lastWeekDailyHarvestTrend: dailyRevenue.map((d) => ({
+        date: d.date,
+        harvestKg: d.harvestKg,
+        ordersCount: d.ordersCount,
+      })),
+      recentTelemetrySeries: sanitizedTelemetry,
+    };
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const requestPayload = {
+        model: 'gemini-4-hydrogen',
+        contents: `Analyze the following 7-day mushroom cultivation IoT sensor trends, species-specific mushroom growth cycles (mycelium colonization, pinhead induction, fruiting body maturation, peak harvest), and current chamber readiness to forecast the next 7-day harvest yield.\n\nData:\n${JSON.stringify(promptPayload)}`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction: `You are an expert precision mycology and agricultural IoT agronomist for Islamicity 4B Kaffah Agro-IoT. Write all natural-language strings (growthCyclePhase, optimalHarvestDay, recommendation, executiveSummary, keyDrivers, optimalWindowDays) strictly in ${languageName}. Be concise, quantitative, and strictly grounded in the provided sensor readings and species biology (Pleurotus ostreatus, Lentinula edodes, Auricularia auricula, Volvariella volvacea). Return one forecast entry in 'chambers' for each of the ${kumbungs.length} input chambers.`,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              totalProjectedKg: {
+                type: Type.NUMBER,
+                description: 'Total predicted harvest yield across all chambers in kg.',
+              },
+              confidencePct: {
+                type: Type.NUMBER,
+                description: 'Model confidence percentage from 60 to 99.',
+              },
+              optimalWindowDays: {
+                type: Type.STRING,
+                description: 'Optimal harvest window summary, e.g. 2-4 hari ke depan.',
+              },
+              executiveSummary: {
+                type: Type.STRING,
+                description: '2-3 sentence executive agronomic summary.',
+              },
+              keyDrivers: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: '3 concise environmental or growth-cycle drivers.',
+              },
+              chambers: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    kumbungId: { type: Type.STRING },
+                    kumbungName: { type: Type.STRING },
+                    species: { type: Type.STRING },
+                    growthCyclePhase: { type: Type.STRING },
+                    predictedYieldKg: { type: Type.NUMBER },
+                    yieldDeltaPct: { type: Type.NUMBER },
+                    optimalHarvestDay: { type: Type.STRING },
+                    riskLevel: { type: Type.STRING },
+                    recommendation: { type: Type.STRING },
+                  },
+                  required: [
+                    'kumbungId',
+                    'kumbungName',
+                    'species',
+                    'growthCyclePhase',
+                    'predictedYieldKg',
+                    'yieldDeltaPct',
+                    'optimalHarvestDay',
+                    'riskLevel',
+                    'recommendation',
+                  ],
+                },
+              },
+            },
+            required: [
+              'totalProjectedKg',
+              'confidencePct',
+              'optimalWindowDays',
+              'executiveSummary',
+              'keyDrivers',
+              'chambers',
+            ],
+          },
+        },
+      };
+
+      let response = null;
+      let lastErr: unknown = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          response = await ai.models.generateContent(requestPayload);
+          break;
+        } catch (err) {
+          lastErr = err;
+          const msg = err instanceof Error ? err.message : '';
+          const isTransient =
+            msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('429');
+          if (!isTransient || attempt === 2) {
+            throw err;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+        }
+      }
+      if (!response) {
+        throw lastErr instanceof Error ? lastErr : new Error('Failed to obtain AI response');
+      }
+
+      const rawText = (response.text ?? '{}').trim();
+      const parsed = JSON.parse(rawText) as {
+        totalProjectedKg?: number;
+        confidencePct?: number;
+        optimalWindowDays?: string;
+        executiveSummary?: string;
+        keyDrivers?: string[];
+        chambers?: Array<{
+          kumbungId?: string;
+          kumbungName?: string;
+          species?: string;
+          growthCyclePhase?: string;
+          predictedYieldKg?: number;
+          yieldDeltaPct?: number;
+          optimalHarvestDay?: string;
+          riskLevel?: string;
+          recommendation?: string;
+        }>;
+      };
+
+      const normalizedChambers = (parsed.chambers ?? []).map((ch, idx) => {
+        const fallback = kumbungs[idx];
+        const rawRisk = (ch.riskLevel ?? 'low').toLowerCase();
+        const riskLevel: 'low' | 'moderate' | 'high' =
+          rawRisk === 'high' ? 'high' : rawRisk === 'moderate' ? 'moderate' : 'low';
+        return {
+          kumbungId: ch.kumbungId || fallback?.id || `kmg-${idx + 1}`,
+          kumbungName: ch.kumbungName || fallback?.name || `Kumbung ${idx + 1}`,
+          species: ch.species || fallback?.species || 'Jamur Koperasi',
+          growthCyclePhase: ch.growthCyclePhase || 'Pembesaran Badan Buah',
+          predictedYieldKg: Number(
+            (typeof ch.predictedYieldKg === 'number'
+              ? ch.predictedYieldKg
+              : fallback?.estimatedYieldKg ?? 0
+            ).toFixed(1),
+          ),
+          yieldDeltaPct: Number(
+            (typeof ch.yieldDeltaPct === 'number' ? ch.yieldDeltaPct : 0).toFixed(1),
+          ),
+          optimalHarvestDay: ch.optimalHarvestDay || '2–3 hari',
+          riskLevel,
+          recommendation: ch.recommendation || '-',
+        };
+      });
+
+      res.json({
+        model: 'gemini-4-hydrogen',
+        generatedAt: new Date().toISOString(),
+        totalProjectedKg: Number(
+          (typeof parsed.totalProjectedKg === 'number'
+            ? parsed.totalProjectedKg
+            : normalizedChambers.reduce((s, c) => s + c.predictedYieldKg, 0)
+          ).toFixed(1),
+        ),
+        baselineKg,
+        confidencePct: Math.max(
+          50,
+          Math.min(99, Math.round(parsed.confidencePct ?? 88)),
+        ),
+        optimalWindowDays: parsed.optimalWindowDays || '2–4 hari ke depan',
+        executiveSummary: parsed.executiveSummary || '',
+        keyDrivers: Array.isArray(parsed.keyDrivers) ? parsed.keyDrivers.slice(0, 4) : [],
+        chambers: normalizedChambers,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unknown Gemini API error';
+      console.error('Gemini harvest prediction error:', message);
+      const status =
+        message.includes('PERMISSION_DENIED') || message.includes('403')
+          ? 403
+          : message.includes('RESOURCE_EXHAUSTED') || message.includes('429')
+            ? 429
+            : message.includes('UNAVAILABLE') || message.includes('503')
+              ? 503
+              : message.includes('API_KEY_INVALID') || message.includes('400')
+                ? 400
+                : 500;
+      res.status(status).json({
+        error: `Analisis AI gagal dijalankan: ${message}`,
+      });
+    }
+  });
+
+  // Server-side Gemini AI Growth Advisor for Mushroom Cultivation
+  app.post('/api/ai/growth-advisor', async (req: Request, res: Response) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+      res.status(503).json({
+        error:
+          'GEMINI_API_KEY is not configured on the server. Please check Settings > Secrets.',
+      });
+      return;
+    }
+
+    const { lang, focusArea, clientKumbungs } = req.body as {
+      lang?: 'id' | 'en' | 'ar';
+      focusArea?: 'all' | 'misting' | 'harvest' | 'ventilation';
+      clientKumbungs?: Array<{
+        id?: string;
+        name?: string;
+        temperature?: number;
+        humidity?: number;
+        co2Ppm?: number;
+        harvestReadinessPct?: number;
+        mistingActive?: boolean;
+        exhaustActive?: boolean;
+        uvSterilizerActive?: boolean;
+        targetTemp?: number;
+        targetHumidity?: number;
+      }>;
+    };
+
+    const targetLang = lang === 'en' || lang === 'ar' ? lang : 'id';
+    const languageName =
+      targetLang === 'en' ? 'English' : targetLang === 'ar' ? 'Arabic' : 'Indonesian';
+    const validFocus =
+      focusArea === 'misting' || focusArea === 'harvest' || focusArea === 'ventilation'
+        ? focusArea
+        : 'all';
+
+    // Merge latest client snapshot with live server kumbungs state
+    const telemetrySnapshot = kumbungs.map((k) => {
+      const override = Array.isArray(clientKumbungs)
+        ? clientKumbungs.find((c) => c.id === k.id)
+        : undefined;
+      return {
+        id: k.id,
+        name: k.name,
+        location: k.location,
+        species: k.species,
+        temperatureC:
+          typeof override?.temperature === 'number' ? override.temperature : k.temperature,
+        targetTempC:
+          typeof override?.targetTemp === 'number' ? override.targetTemp : k.targetTemp,
+        humidityPct:
+          typeof override?.humidity === 'number' ? override.humidity : k.humidity,
+        targetHumidityPct:
+          typeof override?.targetHumidity === 'number'
+            ? override.targetHumidity
+            : k.targetHumidity,
+        co2Ppm: typeof override?.co2Ppm === 'number' ? override.co2Ppm : k.co2Ppm,
+        lightLux: k.lux,
+        substrateMoisturePct: k.substrateMoisture,
+        harvestReadinessPct:
+          typeof override?.harvestReadinessPct === 'number'
+            ? override.harvestReadinessPct
+            : k.harvestReadinessPct,
+        estimatedYieldKg: k.estimatedYieldKg,
+        actuators: {
+          mistingActive:
+            typeof override?.mistingActive === 'boolean'
+              ? override.mistingActive
+              : k.mistingActive,
+          exhaustActive:
+            typeof override?.exhaustActive === 'boolean'
+              ? override.exhaustActive
+              : k.exhaustActive,
+          uvSterilizerActive:
+            typeof override?.uvSterilizerActive === 'boolean'
+              ? override.uvSterilizerActive
+              : k.uvSterilizerActive,
+          autoMode: k.autoMode,
+        },
+      };
+    });
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const requestPayload = {
+        model: 'gemini-4-hydrogen',
+        contents: `Evaluate the live mushroom chamber telemetry below and produce 4 targeted cultivation advisor recommendations (covering misting cycles, harvest timing, CO2 exhaust ventilation, and substrate/UV care) with focus area "${validFocus}".\n\nLive Chamber Telemetry:\n${JSON.stringify(telemetrySnapshot)}`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction: `You are a real-time Mushroom Growth Advisor for Islamicity 4B Kaffah Agro-IoT. Write overallStatus, title, rationale, and actionSummary strictly in ${languageName}. Reference exact numbers from the live telemetry (e.g. temperature °C, humidity %, CO2 ppm, harvestReadinessPct %). For category, output one of: misting_cycle, harvest_timing, ventilation_co2, sterilization_uv. For priority, output one of: high, medium, low. Only populate actuatorPatch properties when an IoT actuator or target setpoint change makes sense (omit actuatorPatch for pure harvest_timing suggestions). Keep targetHumidity within 72-95 and targetTemp within 18-32.`,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              overallStatus: {
+                type: Type.STRING,
+                description: 'Concise 1-2 sentence overall cultivation status.',
+              },
+              suggestions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    kumbungId: { type: Type.STRING },
+                    kumbungName: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                    priority: { type: Type.STRING },
+                    title: { type: Type.STRING },
+                    rationale: { type: Type.STRING },
+                    actionSummary: { type: Type.STRING },
+                    expectedYieldGainPct: { type: Type.NUMBER },
+                    actuatorPatch: {
+                      type: Type.OBJECT,
+                      properties: {
+                        mistingActive: { type: Type.BOOLEAN },
+                        exhaustActive: { type: Type.BOOLEAN },
+                        uvSterilizerActive: { type: Type.BOOLEAN },
+                        targetTemp: { type: Type.NUMBER },
+                        targetHumidity: { type: Type.NUMBER },
+                      },
+                    },
+                  },
+                  required: [
+                    'kumbungId',
+                    'kumbungName',
+                    'category',
+                    'priority',
+                    'title',
+                    'rationale',
+                    'actionSummary',
+                    'expectedYieldGainPct',
+                  ],
+                },
+              },
+            },
+            required: ['overallStatus', 'suggestions'],
+          },
+        },
+      };
+
+      let response = null;
+      let lastErr: unknown = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          response = await ai.models.generateContent(requestPayload);
+          break;
+        } catch (err) {
+          lastErr = err;
+          const msg = err instanceof Error ? err.message : '';
+          const isTransient =
+            msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('429');
+          if (!isTransient || attempt === 2) {
+            throw err;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+        }
+      }
+      if (!response) {
+        throw lastErr instanceof Error ? lastErr : new Error('Failed to obtain AI advice');
+      }
+
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+        overallStatus?: string;
+        suggestions?: Array<{
+          kumbungId?: string;
+          kumbungName?: string;
+          category?: string;
+          priority?: string;
+          title?: string;
+          rationale?: string;
+          actionSummary?: string;
+          expectedYieldGainPct?: number;
+          actuatorPatch?: {
+            mistingActive?: boolean;
+            exhaustActive?: boolean;
+            uvSterilizerActive?: boolean;
+            targetTemp?: number;
+            targetHumidity?: number;
+          };
+        }>;
+      };
+
+      const validCategories = new Set([
+        'misting_cycle',
+        'harvest_timing',
+        'ventilation_co2',
+        'sterilization_uv',
+      ]);
+      const validPriorities = new Set(['high', 'medium', 'low']);
+
+      const normalizedSuggestions = (parsed.suggestions ?? []).slice(0, 6).map((item, idx) => {
+        const matchedNode =
+          kumbungs.find((k) => k.id === item.kumbungId) ?? kumbungs[idx % kumbungs.length];
+        const category = validCategories.has(item.category ?? '')
+          ? (item.category as
+              | 'misting_cycle'
+              | 'harvest_timing'
+              | 'ventilation_co2'
+              | 'sterilization_uv')
+          : 'misting_cycle';
+        const priority = validPriorities.has(item.priority ?? '')
+          ? (item.priority as 'high' | 'medium' | 'low')
+          : 'medium';
+
+        let cleanPatch:
+          | {
+              mistingActive?: boolean;
+              exhaustActive?: boolean;
+              uvSterilizerActive?: boolean;
+              targetTemp?: number;
+              targetHumidity?: number;
+            }
+          | undefined;
+
+        if (item.actuatorPatch && typeof item.actuatorPatch === 'object') {
+          const p: NonNullable<typeof cleanPatch> = {};
+          if (typeof item.actuatorPatch.mistingActive === 'boolean') {
+            p.mistingActive = item.actuatorPatch.mistingActive;
+          }
+          if (typeof item.actuatorPatch.exhaustActive === 'boolean') {
+            p.exhaustActive = item.actuatorPatch.exhaustActive;
+          }
+          if (typeof item.actuatorPatch.uvSterilizerActive === 'boolean') {
+            p.uvSterilizerActive = item.actuatorPatch.uvSterilizerActive;
+          }
+          if (
+            typeof item.actuatorPatch.targetTemp === 'number' &&
+            Number.isFinite(item.actuatorPatch.targetTemp)
+          ) {
+            p.targetTemp = Number(
+              Math.max(18, Math.min(32, item.actuatorPatch.targetTemp)).toFixed(1),
+            );
+          }
+          if (
+            typeof item.actuatorPatch.targetHumidity === 'number' &&
+            Number.isFinite(item.actuatorPatch.targetHumidity)
+          ) {
+            p.targetHumidity = Math.round(
+              Math.max(72, Math.min(95, item.actuatorPatch.targetHumidity)),
+            );
+          }
+          if (Object.keys(p).length > 0) {
+            cleanPatch = p;
+          }
+        }
+
+        return {
+          id: `adv-${Date.now()}-${idx}`,
+          kumbungId: matchedNode?.id || item.kumbungId || `kmg-${idx + 1}`,
+          kumbungName: matchedNode?.name || item.kumbungName || `Kumbung ${idx + 1}`,
+          category,
+          priority,
+          title: item.title || 'Optimasi Siklus Budidaya',
+          rationale: item.rationale || '',
+          actionSummary: item.actionSummary || '',
+          expectedYieldGainPct: Number(
+            Math.max(
+              0,
+              Math.min(
+                35,
+                typeof item.expectedYieldGainPct === 'number' ? item.expectedYieldGainPct : 3.5,
+              ),
+            ).toFixed(1),
+          ),
+          actuatorPatch: cleanPatch,
+        };
+      });
+
+      res.json({
+        model: 'gemini-4-hydrogen',
+        generatedAt: new Date().toISOString(),
+        overallStatus: parsed.overallStatus || '',
+        suggestions: normalizedSuggestions,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unknown Gemini API error';
+      console.error('Gemini growth advisor error:', message);
+      const status =
+        message.includes('PERMISSION_DENIED') || message.includes('403')
+          ? 403
+          : message.includes('RESOURCE_EXHAUSTED') || message.includes('429')
+            ? 429
+            : message.includes('UNAVAILABLE') || message.includes('503')
+              ? 503
+              : message.includes('API_KEY_INVALID') || message.includes('400')
+                ? 400
+                : 500;
+      res.status(status).json({
+        error: `Growth Advisor request failed: ${message}`,
+      });
+    }
+  });
+
+  // Server-side Gemini AI Predictive Analytics for Historical Harvest Patterns & Automated Scheduling
+  app.post('/api/ai/predictive-analytics', async (req: Request, res: Response) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+      res.status(503).json({
+        error:
+          'GEMINI_API_KEY is not configured on the server. Please check Settings > Secrets.',
+      });
+      return;
+    }
+
+    const { lang, objective } = req.body as {
+      lang?: 'id' | 'en' | 'ar';
+      objective?: 'balanced_efficiency' | 'max_yield' | 'continuous_supply';
+    };
+
+    const targetLang = lang === 'en' || lang === 'ar' ? lang : 'id';
+    const languageName =
+      targetLang === 'en' ? 'English' : targetLang === 'ar' ? 'Arabic' : 'Indonesian';
+    const validObjective =
+      objective === 'max_yield' || objective === 'continuous_supply'
+        ? objective
+        : 'balanced_efficiency';
+
+    const chamberHistoryInput = kumbungs.map((k) => {
+      const cycles = historicalHarvestCycles.filter((h) => h.kumbungId === k.id);
+      const avgYieldKg =
+        cycles.length > 0
+          ? Number((cycles.reduce((s, c) => s + c.yieldKg, 0) / cycles.length).toFixed(1))
+          : k.estimatedYieldKg;
+      const avgBePct =
+        cycles.length > 0
+          ? Number(
+              (
+                cycles.reduce((s, c) => s + c.biologicalEfficiencyPct, 0) / cycles.length
+              ).toFixed(1),
+            )
+          : 78;
+      return {
+        kumbungId: k.id,
+        kumbungName: k.name,
+        species: k.species,
+        location: k.location,
+        currentReadinessPct: k.harvestReadinessPct,
+        currentEstimatedYieldKg: k.estimatedYieldKg,
+        temperatureC: k.temperature,
+        humidityPct: k.humidity,
+        co2Ppm: k.co2Ppm,
+        substrateMoisturePct: k.substrateMoisture,
+        avgHistoricalYieldKg: avgYieldKg,
+        avgHistoricalBePct: avgBePct,
+        pastCycles: cycles,
+      };
+    });
+
+    const avgBeOverall = Number(
+      (
+        chamberHistoryInput.reduce((s, c) => s + c.avgHistoricalBePct, 0) /
+        Math.max(1, chamberHistoryInput.length)
+      ).toFixed(1),
+    );
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const currentDateIso = new Date().toISOString().slice(0, 10);
+      const requestPayload = {
+        model: 'gemini-4-hydrogen',
+        contents: `Analyze historical multi-cycle harvest patterns for each active mushroom kumbung below (today is ${currentDateIso}, optimization objective: "${validObjective}") and compute an automated next planting and harvesting schedule to maximize biological efficiency and prevent supply gaps.\n\nActive Chambers & Historical Cycles:\n${JSON.stringify(chamberHistoryInput)}`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction: `You are an AI Predictive Agronomy Scheduler for Islamicity 4B Kaffah Agro-IoT. Write patternSummary, nextScheduleWindow, nextPlantingDate, nextHarvestDate, and efficiencyRationale strictly in ${languageName}. Use realistic calendar dates starting from ${currentDateIso} formatted cleanly (e.g. "04 Des 2026" in Indonesian, "Dec 04, 2026" in English). For historicalTrend output one of: improving, stable, declining. For recommendedAction output one of: harvest_now, prepare_harvest, replant_baglog, rest_sterilize. Return exactly ${kumbungs.length} entries in 'schedules', one per active kumbung.`,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              efficiencyGainPct: { type: Type.NUMBER },
+              avgBiologicalEfficiencyPct: { type: Type.NUMBER },
+              projectedNextCycleKg: { type: Type.NUMBER },
+              patternSummary: { type: Type.STRING },
+              schedules: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    kumbungId: { type: Type.STRING },
+                    kumbungName: { type: Type.STRING },
+                    species: { type: Type.STRING },
+                    historicalTrend: { type: Type.STRING },
+                    avgHistoricalYieldKg: { type: Type.NUMBER },
+                    biologicalEfficiencyPct: { type: Type.NUMBER },
+                    recommendedAction: { type: Type.STRING },
+                    nextScheduleWindow: { type: Type.STRING },
+                    nextPlantingDate: { type: Type.STRING },
+                    nextHarvestDate: { type: Type.STRING },
+                    expectedYieldGainPct: { type: Type.NUMBER },
+                    efficiencyRationale: { type: Type.STRING },
+                  },
+                  required: [
+                    'kumbungId',
+                    'kumbungName',
+                    'species',
+                    'historicalTrend',
+                    'avgHistoricalYieldKg',
+                    'biologicalEfficiencyPct',
+                    'recommendedAction',
+                    'nextScheduleWindow',
+                    'nextPlantingDate',
+                    'nextHarvestDate',
+                    'expectedYieldGainPct',
+                    'efficiencyRationale',
+                  ],
+                },
+              },
+            },
+            required: [
+              'efficiencyGainPct',
+              'avgBiologicalEfficiencyPct',
+              'projectedNextCycleKg',
+              'patternSummary',
+              'schedules',
+            ],
+          },
+        },
+      };
+
+      let response = null;
+      let lastErr: unknown = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          response = await ai.models.generateContent(requestPayload);
+          break;
+        } catch (err) {
+          lastErr = err;
+          const msg = err instanceof Error ? err.message : '';
+          const isTransient =
+            msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('429');
+          if (!isTransient || attempt === 2) {
+            throw err;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+        }
+      }
+      if (!response) {
+        throw lastErr instanceof Error ? lastErr : new Error('Failed to obtain AI schedule');
+      }
+
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+        efficiencyGainPct?: number;
+        avgBiologicalEfficiencyPct?: number;
+        projectedNextCycleKg?: number;
+        patternSummary?: string;
+        schedules?: Array<{
+          kumbungId?: string;
+          kumbungName?: string;
+          species?: string;
+          historicalTrend?: string;
+          avgHistoricalYieldKg?: number;
+          biologicalEfficiencyPct?: number;
+          recommendedAction?: string;
+          nextScheduleWindow?: string;
+          nextPlantingDate?: string;
+          nextHarvestDate?: string;
+          expectedYieldGainPct?: number;
+          efficiencyRationale?: string;
+        }>;
+      };
+
+      const validTrends = new Set(['improving', 'stable', 'declining']);
+      const validActions = new Set([
+        'harvest_now',
+        'prepare_harvest',
+        'replant_baglog',
+        'rest_sterilize',
+      ]);
+
+      const normalizedSchedules = kumbungs.map((node, idx) => {
+        const aiItem =
+          (parsed.schedules ?? []).find((s) => s.kumbungId === node.id) ??
+          parsed.schedules?.[idx];
+        const fallbackHist = chamberHistoryInput.find((c) => c.kumbungId === node.id);
+
+        const historicalTrend = validTrends.has(aiItem?.historicalTrend ?? '')
+          ? (aiItem!.historicalTrend as 'improving' | 'stable' | 'declining')
+          : 'stable';
+        const recommendedAction = validActions.has(aiItem?.recommendedAction ?? '')
+          ? (aiItem!.recommendedAction as
+              | 'harvest_now'
+              | 'prepare_harvest'
+              | 'replant_baglog'
+              | 'rest_sterilize')
+          : node.harvestReadinessPct >= 90
+            ? 'harvest_now'
+            : 'prepare_harvest';
+
+        return {
+          kumbungId: node.id,
+          kumbungName: node.name,
+          species: node.species,
+          historicalTrend,
+          avgHistoricalYieldKg: Number(
+            (typeof aiItem?.avgHistoricalYieldKg === 'number'
+              ? aiItem.avgHistoricalYieldKg
+              : fallbackHist?.avgHistoricalYieldKg ?? node.estimatedYieldKg
+            ).toFixed(1),
+          ),
+          biologicalEfficiencyPct: Number(
+            (typeof aiItem?.biologicalEfficiencyPct === 'number'
+              ? aiItem.biologicalEfficiencyPct
+              : fallbackHist?.avgHistoricalBePct ?? 78
+            ).toFixed(1),
+          ),
+          recommendedAction,
+          nextScheduleWindow: aiItem?.nextScheduleWindow || '2–3 hari ke depan',
+          nextPlantingDate: aiItem?.nextPlantingDate || '08 Des 2026',
+          nextHarvestDate: aiItem?.nextHarvestDate || '04 Des 2026',
+          expectedYieldGainPct: Number(
+            Math.max(
+              0,
+              Math.min(
+                35,
+                typeof aiItem?.expectedYieldGainPct === 'number'
+                  ? aiItem.expectedYieldGainPct
+                  : 6.5,
+              ),
+            ).toFixed(1),
+          ),
+          efficiencyRationale: aiItem?.efficiencyRationale || '',
+        };
+      });
+
+      res.json({
+        model: 'gemini-4-hydrogen',
+        generatedAt: new Date().toISOString(),
+        objective: validObjective,
+        efficiencyGainPct: Number(
+          Math.max(
+            0,
+            Math.min(
+              35,
+              typeof parsed.efficiencyGainPct === 'number' ? parsed.efficiencyGainPct : 8.4,
+            ),
+          ).toFixed(1),
+        ),
+        avgBiologicalEfficiencyPct: Number(
+          (typeof parsed.avgBiologicalEfficiencyPct === 'number'
+            ? parsed.avgBiologicalEfficiencyPct
+            : avgBeOverall
+          ).toFixed(1),
+        ),
+        projectedNextCycleKg: Number(
+          (typeof parsed.projectedNextCycleKg === 'number'
+            ? parsed.projectedNextCycleKg
+            : kumbungs.reduce((s, k) => s + k.estimatedYieldKg, 0) * 1.07
+          ).toFixed(1),
+        ),
+        patternSummary: parsed.patternSummary || '',
+        schedules: normalizedSchedules,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unknown Gemini API error';
+      console.error('Gemini predictive analytics error:', message);
+      const status =
+        message.includes('PERMISSION_DENIED') || message.includes('403')
+          ? 403
+          : message.includes('RESOURCE_EXHAUSTED') || message.includes('429')
+            ? 429
+            : message.includes('UNAVAILABLE') || message.includes('503')
+              ? 503
+              : message.includes('API_KEY_INVALID') || message.includes('400')
+                ? 400
+                : 500;
+      res.status(status).json({
+        error: `AI Predictive Analytics failed: ${message}`,
+      });
+    }
   });
 
   // Global error handler
@@ -1451,10 +2522,16 @@ async function startServer() {
     res.status(500).json({ error: 'Internal server error' });
   });
 
+  const httpServer = http.createServer(app);
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: { server: httpServer },
+        ws: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+        hmr: process.env.DISABLE_HMR !== 'true',
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -1468,7 +2545,7 @@ async function startServer() {
     }
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Islamicity 4B Kaffah Agro-IoT server listening on http://localhost:${PORT}`);
   });
 }

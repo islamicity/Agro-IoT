@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -27,7 +27,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar } from './components/Sidebar';
 import { BlockchainTrackingView } from './components/views/BlockchainTrackingView';
 import { CooperativeFinanceView } from './components/views/CooperativeFinanceView';
-import { IotKumbungView } from './components/views/IotKumbungView';
+import { DEFAULT_IOT_THRESHOLDS, IotKumbungView } from './components/views/IotKumbungView';
 import { OverviewView } from './components/views/OverviewView';
 import { PosInventoryView } from './components/views/PosInventoryView';
 import { VaultApiSecurityView } from './components/views/VaultApiSecurityView';
@@ -56,6 +56,8 @@ import {
   DailyRevenuePoint,
   DecryptedCustomerPII,
   EncryptedCustomerRecord,
+  HistoricalCycleRecord,
+  IotThresholdConfig,
   KumbungNode,
   Language,
   MonthlySalesPoint,
@@ -68,6 +70,7 @@ import {
 
 interface BootstrapResponse {
   kumbungs: KumbungNode[];
+  harvestHistory?: HistoricalCycleRecord[];
   inventory: WarehouseItem[];
   orders: PosOrder[];
   blockchainEvents: BlockchainEvent[];
@@ -88,7 +91,18 @@ export default function App() {
   const isOnline = useOnlineStatus();
   const [darkMode, setDarkMode] = useState(true);
   const [lang, setLang] = useState<Language>('id');
-  const [activeSection, setActiveSection] = useState<NavSection>('overview');
+  const [scannedQuery, setScannedQuery] = useState<{ id?: string; sku?: string } | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('scanItem')?.trim() || undefined;
+    const sku = params.get('sku')?.trim() || undefined;
+    return id || sku ? { id, sku } : null;
+  });
+  const [activeSection, setActiveSection] = useState<NavSection>(() => {
+    if (typeof window === 'undefined') return 'overview';
+    const params = new URLSearchParams(window.location.search);
+    return params.get('scanItem') || params.get('sku') ? 'pos_inventory' : 'overview';
+  });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -102,6 +116,9 @@ export default function App() {
   // Operational platform state with offline snapshot fallback
   const [kumbungs, setKumbungs] = useState<KumbungNode[]>(() =>
     loadOfflineSnapshot('kumbungs', []),
+  );
+  const [harvestHistory, setHarvestHistory] = useState<HistoricalCycleRecord[]>(() =>
+    loadOfflineSnapshot('harvestHistory', []),
   );
   const [telemetryHistory, setTelemetryHistory] = useState<TelemetryPoint[]>(() =>
     loadOfflineSnapshot('telemetryHistory', [
@@ -139,8 +156,41 @@ export default function App() {
   const [cloudDigest, setCloudDigest] = useState('verifying...');
   const [offlineQueueCount, setOfflineQueueCount] = useState(() => getOfflineQueue().length);
   const [loading, setLoading] = useState(true);
+  const [iotThresholds, setIotThresholds] = useState<IotThresholdConfig>(() =>
+    loadOfflineSnapshot('iotThresholds', DEFAULT_IOT_THRESHOLDS),
+  );
+  const iotThresholdsRef = useRef<IotThresholdConfig>(iotThresholds);
+  const thresholdCooldownRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    iotThresholdsRef.current = iotThresholds;
+  }, [iotThresholds]);
 
   const t = TRANSLATIONS[lang];
+
+  const resolvedScannedItemId = useMemo(() => {
+    if (!scannedQuery) return null;
+    if (scannedQuery.id) {
+      const matchById = inventory.find((item) => item.id === scannedQuery.id);
+      if (matchById) return matchById.id;
+    }
+    if (scannedQuery.sku) {
+      const targetSku = scannedQuery.sku.toLowerCase();
+      const matchBySku = inventory.find((item) => item.sku.toLowerCase() === targetSku);
+      if (matchBySku) return matchBySku.id;
+    }
+    return scannedQuery.id || null;
+  }, [inventory, scannedQuery]);
+
+  const handleClearScannedItem = useCallback(() => {
+    setScannedQuery(null);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('scanItem');
+      url.searchParams.delete('sku');
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+  }, []);
 
   // Dark mode DOM class synchronization
   useEffect(() => {
@@ -193,6 +243,10 @@ export default function App() {
       if (!res.ok) throw new Error('Failed to load platform state');
       const data = (await res.json()) as BootstrapResponse;
       setKumbungs(data.kumbungs);
+      if (Array.isArray(data.harvestHistory)) {
+        setHarvestHistory(data.harvestHistory);
+        saveOfflineSnapshot('harvestHistory', data.harvestHistory);
+      }
       setInventory(data.inventory);
       setOrders(data.orders);
       setBlockchainEvents(data.blockchainEvents);
@@ -263,6 +317,7 @@ export default function App() {
             saveOfflineSnapshot('telemetryHistory', next);
             return next;
           });
+          evaluateThresholdsAndNotify(parsed.kumbungs, iotThresholdsRef.current, false);
         }
       } catch {
         // Ignore malformed frame
@@ -286,11 +341,140 @@ export default function App() {
     }
   }, [isOnline, offlineQueueCount, handleSyncNow]);
 
-  const triggerPushNotification = (title: string, body: string) => {
+  const triggerPushNotification = useCallback((title: string, body: string) => {
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       new Notification(title, { body, icon: '/pwa-192x192.png' });
     }
-  };
+  }, []);
+
+  const addAlertNotification = useCallback(
+    async (payload: {
+      title: string;
+      message: string;
+      severity: 'info' | 'warning' | 'critical';
+      channel?: AlertNotification['channel'];
+    }) => {
+      const localRecord: AlertNotification = {
+        id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        channel: payload.channel ?? 'system',
+        severity: payload.severity,
+        title: payload.title,
+        message: payload.message,
+        read: false,
+        createdAt: new Date().toISOString(),
+      };
+      setNotifications((prev) => {
+        const next = [localRecord, ...prev].slice(0, 60);
+        saveOfflineSnapshot('notifications', next);
+        return next;
+      });
+      triggerPushNotification(localRecord.title, localRecord.message);
+
+      if (isOnline) {
+        try {
+          const res = await fetch('/api/notifications', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          if (res.ok) {
+            const { notification } = (await res.json()) as { notification: AlertNotification };
+            setNotifications((prev) => {
+              const next = prev.map((n) => (n.id === localRecord.id ? notification : n));
+              saveOfflineSnapshot('notifications', next);
+              return next;
+            });
+          }
+        } catch {
+          // Retain local notification when network is unavailable
+        }
+      }
+    },
+    [isOnline, triggerPushNotification],
+  );
+
+  const evaluateThresholdsAndNotify = useCallback(
+    (nodes: KumbungNode[], rules: IotThresholdConfig, forceImmediate = false) => {
+      if (!rules.enabled || nodes.length === 0) return;
+      const now = Date.now();
+      const cooldownMs = 60_000;
+
+      for (const node of nodes) {
+        const reasons: string[] = [];
+        let severity: 'warning' | 'critical' = 'warning';
+
+        if (node.temperature < rules.tempMinC) {
+          reasons.push(`Suhu ${node.temperature.toFixed(1)}°C (< ${rules.tempMinC}°C)`);
+        } else if (node.temperature > rules.tempMaxC) {
+          reasons.push(`Suhu ${node.temperature.toFixed(1)}°C (> ${rules.tempMaxC}°C)`);
+          if (node.temperature - rules.tempMaxC >= 2) severity = 'critical';
+        }
+
+        if (node.humidity < rules.humidityMinPct) {
+          reasons.push(`Kelembapan ${node.humidity.toFixed(1)}% (< ${rules.humidityMinPct}%)`);
+        } else if (node.humidity > rules.humidityMaxPct) {
+          reasons.push(`Kelembapan ${node.humidity.toFixed(1)}% (> ${rules.humidityMaxPct}%)`);
+        }
+
+        if (node.co2Ppm > rules.co2MaxPpm) {
+          reasons.push(`CO2 ${node.co2Ppm} ppm (> ${rules.co2MaxPpm} ppm)`);
+          if (node.co2Ppm - rules.co2MaxPpm >= 150) severity = 'critical';
+        }
+
+        if (reasons.length === 0) continue;
+        if (reasons.length >= 2) severity = 'critical';
+
+        const key = `${node.id}:${reasons.map((r) => r.split(' ')[0]).join(',')}`;
+        const lastSent = thresholdCooldownRef.current[key] || 0;
+        if (!forceImmediate && now - lastSent < cooldownMs) continue;
+
+        thresholdCooldownRef.current[key] = now;
+        void addAlertNotification({
+          title: `Peringatan Sensor IoT: ${node.name}`,
+          message: `${reasons.join(' · ')} (${node.location})`,
+          severity,
+          channel: 'system',
+        });
+      }
+    },
+    [addAlertNotification],
+  );
+
+  const handleUpdateIotThresholds = useCallback(
+    (next: IotThresholdConfig) => {
+      setIotThresholds(next);
+      iotThresholdsRef.current = next;
+      saveOfflineSnapshot('iotThresholds', next);
+      thresholdCooldownRef.current = {};
+      evaluateThresholdsAndNotify(kumbungs, next, true);
+    },
+    [evaluateThresholdsAndNotify, kumbungs],
+  );
+
+  const activeIotWarnings = useMemo(() => {
+    if (!iotThresholds.enabled) return [];
+    const warnings: string[] = [];
+    for (const node of kumbungs) {
+      const issues: string[] = [];
+      if (node.temperature < iotThresholds.tempMinC) {
+        issues.push(`Suhu ${node.temperature.toFixed(1)}°C < ${iotThresholds.tempMinC}°C`);
+      } else if (node.temperature > iotThresholds.tempMaxC) {
+        issues.push(`Suhu ${node.temperature.toFixed(1)}°C > ${iotThresholds.tempMaxC}°C`);
+      }
+      if (node.humidity < iotThresholds.humidityMinPct) {
+        issues.push(`RH ${node.humidity.toFixed(1)}% < ${iotThresholds.humidityMinPct}%`);
+      } else if (node.humidity > iotThresholds.humidityMaxPct) {
+        issues.push(`RH ${node.humidity.toFixed(1)}% > ${iotThresholds.humidityMaxPct}%`);
+      }
+      if (node.co2Ppm > iotThresholds.co2MaxPpm) {
+        issues.push(`CO₂ ${node.co2Ppm} > ${iotThresholds.co2MaxPpm} ppm`);
+      }
+      if (issues.length > 0) {
+        warnings.push(`${node.name}: ${issues.join(' · ')}`);
+      }
+    }
+    return warnings;
+  }, [iotThresholds, kumbungs]);
 
   const handleRequestPush = async () => {
     if (typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
@@ -303,7 +487,12 @@ export default function App() {
     patch: Partial<
       Pick<
         KumbungNode,
-        'mistingActive' | 'exhaustActive' | 'uvSterilizerActive' | 'autoMode' | 'targetHumidity'
+        | 'mistingActive'
+        | 'exhaustActive'
+        | 'uvSterilizerActive'
+        | 'autoMode'
+        | 'targetTemp'
+        | 'targetHumidity'
       >
     >,
   ) => {
@@ -773,13 +962,28 @@ export default function App() {
                   <OverviewView
                     lang={lang}
                     kumbungs={kumbungs}
+                    harvestHistory={harvestHistory}
                     telemetryHistory={telemetryHistory}
                     dailyRevenue={dailyRevenue}
                     monthlySales={monthlySales}
                     inventory={inventory}
                     orders={orders}
                     cloudDigest={cloudDigest}
+                    iotWarnings={activeIotWarnings}
                     onNavigate={setActiveSection}
+                    onActuateKumbung={(id, patch) => void handleActuateKumbung(id, patch)}
+                    onScheduleAction={(title, message) => {
+                      const entry: AlertNotification = {
+                        id: `sched-${Date.now()}`,
+                        channel: 'system',
+                        severity: 'info',
+                        title,
+                        message,
+                        read: false,
+                        createdAt: new Date().toISOString(),
+                      };
+                      setNotifications((prev) => [entry, ...prev]);
+                    }}
                   />
                 )}
                 {activeSection === 'iot' && (
@@ -788,6 +992,8 @@ export default function App() {
                     kumbungs={kumbungs}
                     telemetryHistory={telemetryHistory}
                     searchQuery={searchQuery}
+                    thresholds={iotThresholds}
+                    onUpdateThresholds={handleUpdateIotThresholds}
                     onActuate={(id, patch) => void handleActuateKumbung(id, patch)}
                   />
                 )}
@@ -797,6 +1003,8 @@ export default function App() {
                     inventory={inventory}
                     customers={customers}
                     searchQuery={searchQuery}
+                    scannedItemId={resolvedScannedItemId}
+                    onClearScannedItem={handleClearScannedItem}
                     onAdjustStock={handleAdjustStock}
                     onCheckout={handleCheckout}
                   />
