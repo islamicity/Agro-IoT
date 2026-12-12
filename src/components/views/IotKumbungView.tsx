@@ -8,6 +8,7 @@ import {
   Fan,
   Gauge,
   LayoutGrid,
+  MapPin,
   RotateCcw,
   ShieldAlert,
   SlidersHorizontal,
@@ -19,11 +20,15 @@ import {
   IotThresholdConfig,
   KumbungNode,
   Language,
+  MistingScheduleConfig,
+  MistingScheduleRunLog,
   TelemetryPoint,
 } from '../../types/platform';
 import { TRANSLATIONS } from '../../lib/i18n';
 import { DetailedTelemetryTrendsChart } from '../Charts';
 import { ExportToolbar } from '../ExportToolbar';
+import { KumbungGeoMap } from '../KumbungGeoMap';
+import { type ActiveMistingCycle, MistingSchedulerPanel } from '../MistingSchedulerPanel';
 
 export const DEFAULT_IOT_THRESHOLDS: IotThresholdConfig = {
   enabled: true,
@@ -41,6 +46,13 @@ interface IotKumbungViewProps {
   searchQuery: string;
   thresholds: IotThresholdConfig;
   onUpdateThresholds: (next: IotThresholdConfig) => void;
+  mistingSchedule: MistingScheduleConfig;
+  mistingRunLogs: MistingScheduleRunLog[];
+  activeMistingCycle: ActiveMistingCycle | null;
+  onUpdateMistingSchedule: (next: MistingScheduleConfig) => void;
+  onTriggerMistingNow: (slotLabel: string, durationSeconds: number, mode: 'manual_test') => void;
+  onStopActiveMistingCycle: () => void;
+  onClearMistingLogs: () => void;
   onActuate: (
     kumbungId: string,
     patch: Partial<
@@ -103,6 +115,10 @@ const ALERT_COPY: Record<
     activeRelays: string;
     noRelaysActive: string;
     lastUpdated: string;
+    geoMapTitle: string;
+    geoMapSubtitle: string;
+    tabGeoMap: string;
+    tabFloorplan: string;
   }
 > = {
   id: {
@@ -146,6 +162,11 @@ const ALERT_COPY: Record<
     activeRelays: 'Aktuator aktif',
     noRelaysActive: 'Siaga (tidak ada relay aktif)',
     lastUpdated: 'Pembaruan sensor',
+    geoMapTitle: 'Peta Sebaran Koordinat Kumbung',
+    geoMapSubtitle:
+      'Pantau distribusi geografis lahan budidaya jamur di Jawa Barat. Klik pin lokasi untuk memeriksa sensor & kendali aktuator.',
+    tabGeoMap: 'Peta Koordinat',
+    tabFloorplan: 'Denah Zona',
   },
   en: {
     panelTitle: 'Environmental Threshold Alert Rules',
@@ -188,6 +209,11 @@ const ALERT_COPY: Record<
     activeRelays: 'Active relays',
     noRelaysActive: 'Standby (all relays idle)',
     lastUpdated: 'Sensor update',
+    geoMapTitle: 'Coordinate-Based Chamber Distribution Map',
+    geoMapSubtitle:
+      'Monitor geographic distribution across West Java mushroom cultivation sites. Click any pin to inspect sensors & actuators.',
+    tabGeoMap: 'Coordinate Map',
+    tabFloorplan: 'Zone Layout',
   },
   ar: {
     panelTitle: 'إعدادات تنبيهات حدود المستشعرات',
@@ -230,6 +256,11 @@ const ALERT_COPY: Record<
     activeRelays: 'المشغلات النشطة',
     noRelaysActive: 'وضع الاستعداد',
     lastUpdated: 'آخر تحديث',
+    geoMapTitle: 'خريطة التوزيع الجغرافي بالإحداثيات',
+    geoMapSubtitle:
+      'راقب التوزيع الجغرافي لمزارع الفطر عبر الإحداثيات. انقر على أي موقع لفحص المستشعرات والتحكم بالمشغلات.',
+    tabGeoMap: 'خريطة الإحداثيات',
+    tabFloorplan: 'مخطط المناطق',
   },
 };
 
@@ -285,6 +316,13 @@ export const IotKumbungView: React.FC<IotKumbungViewProps> = ({
   searchQuery,
   thresholds,
   onUpdateThresholds,
+  mistingSchedule,
+  mistingRunLogs,
+  activeMistingCycle,
+  onUpdateMistingSchedule,
+  onTriggerMistingNow,
+  onStopActiveMistingCycle,
+  onClearMistingLogs,
   onActuate,
 }) => {
   const t = TRANSLATIONS[lang];
@@ -292,6 +330,7 @@ export const IotKumbungView: React.FC<IotKumbungViewProps> = ({
   const [draft, setDraft] = useState<IotThresholdConfig>(thresholds);
   const [savedBanner, setSavedBanner] = useState(false);
   const [selectedKumbungId, setSelectedKumbungId] = useState<string>(() => kumbungs[0]?.id ?? '');
+  const [mapViewMode, setMapViewMode] = useState<'geo' | 'floorplan'>('geo');
 
   useEffect(() => {
     setDraft(thresholds);
@@ -325,6 +364,10 @@ export const IotKumbungView: React.FC<IotKumbungViewProps> = ({
     kode: k.id,
     nama: k.name,
     lokasi: k.location,
+    koordinat:
+      typeof k.lat === 'number' && typeof k.lng === 'number'
+        ? `${k.lat.toFixed(4)}, ${k.lng.toFixed(4)}`
+        : '-',
     spesies: k.species,
     suhu_c: k.temperature,
     kelembapan_pct: k.humidity,
@@ -377,6 +420,7 @@ export const IotKumbungView: React.FC<IotKumbungViewProps> = ({
             { header: 'ID', key: 'kode' },
             { header: 'Nama Kumbung', key: 'nama' },
             { header: 'Lokasi', key: 'lokasi' },
+            { header: 'Koordinat', key: 'koordinat' },
             { header: 'Spesies Jamur', key: 'spesies' },
             { header: 'Suhu (°C)', key: 'suhu_c' },
             { header: 'Kelembapan (%)', key: 'kelembapan_pct' },
@@ -433,27 +477,68 @@ export const IotKumbungView: React.FC<IotKumbungViewProps> = ({
 
       {/* Visual Mushroom Chamber Layout Map + Individual Deep Sensor & Actuator Inspector */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
-        {/* Left: Spatial Chamber Floorplan Map */}
+        {/* Left: Geographic Coordinate Map & Spatial Chamber Floorplan Switcher */}
         <div className="xl:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#111921] p-5 flex flex-col justify-between gap-4">
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
-                <LayoutGrid className="w-4 h-4 text-emerald-500 shrink-0" />
+                {mapViewMode === 'geo' ? (
+                  <MapPin className="w-4 h-4 text-emerald-500 shrink-0" />
+                ) : (
+                  <LayoutGrid className="w-4 h-4 text-emerald-500 shrink-0" />
+                )}
                 <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                  {copy.mapTitle}
+                  {mapViewMode === 'geo' ? copy.geoMapTitle : copy.mapTitle}
                 </h2>
               </div>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                {copy.mapSubtitle}
+                {mapViewMode === 'geo' ? copy.geoMapSubtitle : copy.mapSubtitle}
               </p>
             </div>
-            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
-              {filtered.length} / {kumbungs.length} unit
-            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700/80 p-0.5 bg-slate-50 dark:bg-[#0B1116]">
+                <button
+                  type="button"
+                  onClick={() => setMapViewMode('geo')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                    mapViewMode === 'geo'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  <span>{copy.tabGeoMap}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMapViewMode('floorplan')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                    mapViewMode === 'floorplan'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>{copy.tabFloorplan}</span>
+                </button>
+              </div>
+              <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap hidden sm:inline">
+                {filtered.length}/{kumbungs.length}
+              </span>
+            </div>
           </div>
 
-          {/* Architectural Facility Floorplan Schematic */}
-          <div className="rounded-lg bg-slate-50 dark:bg-[#0B1116] p-4 space-y-3.5">
+          {mapViewMode === 'geo' ? (
+            <KumbungGeoMap
+              lang={lang}
+              kumbungs={filtered}
+              selectedKumbungId={selectedNode?.id ?? ''}
+              thresholds={thresholds}
+              onSelectKumbung={(id) => setSelectedKumbungId(id)}
+            />
+          ) : (
+            /* Architectural Facility Floorplan Schematic */
+            <div className="rounded-lg bg-slate-50 dark:bg-[#0B1116] p-4 space-y-3.5">
             {/* North Manifold Corridor */}
             <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-dashed border-slate-300 dark:border-slate-700/80 text-[11px] text-slate-500 dark:text-slate-400">
               <span className="inline-flex items-center gap-1.5 font-medium">
@@ -609,7 +694,8 @@ export const IotKumbungView: React.FC<IotKumbungViewProps> = ({
                 {kumbungs.reduce((sum, k) => sum + k.estimatedYieldKg, 0).toFixed(1)} kg total
               </span>
             </div>
-          </div>
+            </div>
+          )}
         </div>
 
         {/* Right: Deep Sensor Inspector & Individual Actuator Control Console */}
@@ -629,6 +715,12 @@ export const IotKumbungView: React.FC<IotKumbungViewProps> = ({
                     <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                       {selectedNode.species} · {selectedNode.location}
                     </p>
+                    {typeof selectedNode.lat === 'number' && typeof selectedNode.lng === 'number' && (
+                      <p className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-400">
+                        {selectedNode.lat.toFixed(4)}°, {selectedNode.lng.toFixed(4)}° ·{' '}
+                        {selectedNode.elevationM ?? 650} mdpl
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -883,6 +975,19 @@ export const IotKumbungView: React.FC<IotKumbungViewProps> = ({
         </div>
       </div>
 
+      {/* Automated Prayer-Time & Daily Interval Misting Scheduler */}
+      <MistingSchedulerPanel
+        lang={lang}
+        kumbungs={kumbungs}
+        schedule={mistingSchedule}
+        runLogs={mistingRunLogs}
+        activeCycle={activeMistingCycle}
+        onSaveSchedule={onUpdateMistingSchedule}
+        onTriggerNow={onTriggerMistingNow}
+        onStopActiveCycle={onStopActiveMistingCycle}
+        onClearLogs={onClearMistingLogs}
+      />
+
       {/* Recharts Detailed Telemetry Trends Visualization */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#111921] p-5">
         <DetailedTelemetryTrendsChart
@@ -1075,6 +1180,15 @@ export const IotKumbungView: React.FC<IotKumbungViewProps> = ({
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       {node.species} · {node.location}
                     </p>
+                    {typeof node.lat === 'number' && typeof node.lng === 'number' && (
+                      <p className="text-[11px] font-mono tabular-nums text-slate-400 mt-0.5 inline-flex items-center gap-1">
+                        <MapPin className="w-3 h-3 text-emerald-500 shrink-0" />
+                        <span>
+                          {node.lat.toFixed(4)}°, {node.lng.toFixed(4)}° · {node.elevationM ?? 650}{' '}
+                          mdpl
+                        </span>
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"

@@ -41,6 +41,12 @@ import {
   testConnection,
 } from './lib/firebase';
 import { TRANSLATIONS } from './lib/i18n';
+import { type ActiveMistingCycle } from './components/MistingSchedulerPanel';
+import {
+  buildDailyMistingTimeline,
+  DEFAULT_MISTING_SCHEDULE,
+  resolveScheduleGeoReference,
+} from './lib/mistingScheduler';
 import {
   enqueueOfflineMutation,
   flushOfflineQueue,
@@ -60,6 +66,9 @@ import {
   IotThresholdConfig,
   KumbungNode,
   Language,
+  MistingScheduleConfig,
+  MistingScheduleMode,
+  MistingScheduleRunLog,
   MonthlySalesPoint,
   NavSection,
   PosOrder,
@@ -165,6 +174,27 @@ export default function App() {
   useEffect(() => {
     iotThresholdsRef.current = iotThresholds;
   }, [iotThresholds]);
+
+  const [mistingSchedule, setMistingSchedule] = useState<MistingScheduleConfig>(() =>
+    loadOfflineSnapshot('mistingSchedule', DEFAULT_MISTING_SCHEDULE),
+  );
+  const [mistingRunLogs, setMistingRunLogs] = useState<MistingScheduleRunLog[]>(() =>
+    loadOfflineSnapshot('mistingRunLogs', [] as MistingScheduleRunLog[]),
+  );
+  const [activeMistingCycle, setActiveMistingCycle] = useState<ActiveMistingCycle | null>(null);
+  const kumbungsRef = useRef<KumbungNode[]>(kumbungs);
+  const mistingScheduleRef = useRef<MistingScheduleConfig>(mistingSchedule);
+  const activeMistingTimerRef = useRef<number | null>(null);
+  const activeMistingLogIdRef = useRef<string | null>(null);
+  const firedMistingSlotsRef = useRef<Record<string, boolean>>({});
+
+  useEffect(() => {
+    kumbungsRef.current = kumbungs;
+  }, [kumbungs]);
+
+  useEffect(() => {
+    mistingScheduleRef.current = mistingSchedule;
+  }, [mistingSchedule]);
 
   const t = TRANSLATIONS[lang];
 
@@ -451,6 +481,25 @@ export default function App() {
     [evaluateThresholdsAndNotify, kumbungs],
   );
 
+  const appendMistingLog = useCallback((entry: MistingScheduleRunLog) => {
+    setMistingRunLogs((prev) => {
+      const next = [entry, ...prev].slice(0, 15);
+      saveOfflineSnapshot('mistingRunLogs', next);
+      return next;
+    });
+  }, []);
+
+  const handleUpdateMistingSchedule = useCallback((next: MistingScheduleConfig) => {
+    setMistingSchedule(next);
+    mistingScheduleRef.current = next;
+    saveOfflineSnapshot('mistingSchedule', next);
+  }, []);
+
+  const handleClearMistingLogs = useCallback(() => {
+    setMistingRunLogs([]);
+    saveOfflineSnapshot('mistingRunLogs', []);
+  }, []);
+
   const activeIotWarnings = useMemo(() => {
     if (!iotThresholds.enabled) return [];
     const warnings: string[] = [];
@@ -517,6 +566,171 @@ export default function App() {
       setKumbungs((prev) => prev.map((k) => (k.id === node.id ? node : k)));
     }
   };
+
+  const actuateRef = useRef(handleActuateKumbung);
+  useEffect(() => {
+    actuateRef.current = handleActuateKumbung;
+  });
+
+  const handleStopActiveMistingCycle = useCallback(() => {
+    if (activeMistingTimerRef.current !== null) {
+      window.clearTimeout(activeMistingTimerRef.current);
+      activeMistingTimerRef.current = null;
+    }
+    const logId = activeMistingLogIdRef.current;
+    activeMistingLogIdRef.current = null;
+    setActiveMistingCycle((current) => {
+      if (current) {
+        current.chamberIds.forEach((id) => {
+          void actuateRef.current(id, { mistingActive: false });
+        });
+      }
+      return null;
+    });
+    if (logId) {
+      setMistingRunLogs((prev) => {
+        const next = prev.map((item) =>
+          item.id === logId ? { ...item, status: 'completed' as const } : item,
+        );
+        saveOfflineSnapshot('mistingRunLogs', next);
+        return next;
+      });
+    }
+  }, []);
+
+  const executeMistingCycle = useCallback(
+    (slotLabel: string, durationSeconds: number, mode: MistingScheduleMode | 'manual_test') => {
+      const cfg = mistingScheduleRef.current;
+      const allNodes = kumbungsRef.current;
+      const targetNodes =
+        cfg.targetKumbungIds.length > 0
+          ? allNodes.filter((n) => cfg.targetKumbungIds.includes(n.id))
+          : allNodes;
+      if (targetNodes.length === 0) return;
+
+      const eligible = targetNodes.filter((n) => n.humidity < cfg.skipIfHumidityAbovePct);
+      const skipped = targetNodes.filter((n) => n.humidity >= cfg.skipIfHumidityAbovePct);
+      const safeDuration = Math.max(15, Math.min(600, Math.round(durationSeconds)));
+      const nowIso = new Date().toISOString();
+
+      if (eligible.length === 0) {
+        const detail =
+          lang === 'id'
+            ? `Semua ${skipped.length} kumbung sudah RH ≥ ${cfg.skipIfHumidityAbovePct}%`
+            : `All ${skipped.length} chambers already at RH ≥ ${cfg.skipIfHumidityAbovePct}%`;
+        appendMistingLog({
+          id: `mist-${Date.now()}`,
+          slotLabel,
+          mode,
+          triggeredAt: nowIso,
+          durationSeconds: safeDuration,
+          status: 'skipped_humidity',
+          affectedChambers: skipped.map((n) => n.name),
+          detail,
+        });
+        return;
+      }
+
+      if (activeMistingTimerRef.current !== null) {
+        window.clearTimeout(activeMistingTimerRef.current);
+      }
+
+      eligible.forEach((node) => {
+        void actuateRef.current(node.id, { mistingActive: true, autoMode: true });
+      });
+
+      const logId = `mist-${Date.now()}`;
+      activeMistingLogIdRef.current = logId;
+      const skippedSuffix =
+        skipped.length > 0
+          ? lang === 'id'
+            ? `, ${skipped.length} dilewati (RH tinggi)`
+            : `, ${skipped.length} skipped (high RH)`
+          : '';
+      const detail = `${eligible.length} kumbung · ${safeDuration} dtk${skippedSuffix}`;
+
+      appendMistingLog({
+        id: logId,
+        slotLabel,
+        mode,
+        triggeredAt: nowIso,
+        durationSeconds: safeDuration,
+        status: 'executed',
+        affectedChambers: eligible.map((n) => n.name),
+        detail,
+      });
+
+      addAlertNotification({
+        title: `Misting Otomatis: ${slotLabel}`,
+        message: `${eligible.map((n) => n.name).join(', ')} aktif selama ${safeDuration} detik${skippedSuffix}.`,
+        severity: 'info',
+        channel: 'system',
+      });
+
+      const startedAt = Date.now();
+      const chamberIds = eligible.map((n) => n.id);
+      setActiveMistingCycle({
+        slotLabel,
+        startedAt,
+        endsAt: startedAt + safeDuration * 1000,
+        chamberIds,
+        chamberNames: eligible.map((n) => n.name),
+      });
+
+      activeMistingTimerRef.current = window.setTimeout(() => {
+        chamberIds.forEach((id) => {
+          void actuateRef.current(id, { mistingActive: false });
+        });
+        setActiveMistingCycle(null);
+        activeMistingTimerRef.current = null;
+        if (activeMistingLogIdRef.current === logId) {
+          activeMistingLogIdRef.current = null;
+        }
+        setMistingRunLogs((prev) => {
+          const next = prev.map((item) =>
+            item.id === logId ? { ...item, status: 'completed' as const } : item,
+          );
+          saveOfflineSnapshot('mistingRunLogs', next);
+          return next;
+        });
+      }, safeDuration * 1000);
+    },
+    [lang, appendMistingLog, addAlertNotification],
+  );
+
+  // Clean up pending misting shut-off timer on unmount
+  useEffect(() => {
+    return () => {
+      if (activeMistingTimerRef.current !== null) {
+        window.clearTimeout(activeMistingTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Poll every 10 seconds to trigger enabled prayer-time or daily interval slots once per day
+  useEffect(() => {
+    const checkDueSlot = () => {
+      const cfg = mistingScheduleRef.current;
+      if (!cfg.enabled) return;
+      const now = new Date();
+      const geo = resolveScheduleGeoReference(kumbungsRef.current, cfg.targetKumbungIds, lang);
+      const { clock, slots } = buildDailyMistingTimeline({ config: cfg, now, geo, lang });
+      for (const slot of slots) {
+        if (!slot.enabled) continue;
+        if (slot.triggerMinutes === clock.totalMinutes) {
+          const dedupeKey = `${clock.dateKey}:${cfg.mode}:${slot.id}`;
+          if (!firedMistingSlotsRef.current[dedupeKey]) {
+            firedMistingSlotsRef.current[dedupeKey] = true;
+            executeMistingCycle(slot.label, slot.durationSeconds, cfg.mode);
+          }
+        }
+      }
+    };
+
+    checkDueSlot();
+    const timer = window.setInterval(checkDueSlot, 10_000);
+    return () => window.clearInterval(timer);
+  }, [lang, executeMistingCycle]);
 
   const handleAdjustStock = async (itemId: string, deltaKg: number) => {
     if (!isOnline) {
@@ -968,6 +1182,8 @@ export default function App() {
                     monthlySales={monthlySales}
                     inventory={inventory}
                     orders={orders}
+                    ledger={coopLedger}
+                    adminEmail={firebaseUser?.email || 'tamankuliner.islamicity@gmail.com'}
                     cloudDigest={cloudDigest}
                     iotWarnings={activeIotWarnings}
                     onNavigate={setActiveSection}
@@ -994,6 +1210,13 @@ export default function App() {
                     searchQuery={searchQuery}
                     thresholds={iotThresholds}
                     onUpdateThresholds={handleUpdateIotThresholds}
+                    mistingSchedule={mistingSchedule}
+                    mistingRunLogs={mistingRunLogs}
+                    activeMistingCycle={activeMistingCycle}
+                    onUpdateMistingSchedule={handleUpdateMistingSchedule}
+                    onTriggerMistingNow={executeMistingCycle}
+                    onStopActiveMistingCycle={handleStopActiveMistingCycle}
+                    onClearMistingLogs={handleClearMistingLogs}
                     onActuate={(id, patch) => void handleActuateKumbung(id, patch)}
                   />
                 )}
@@ -1023,6 +1246,12 @@ export default function App() {
                 {activeSection === 'finance' && (
                   <CooperativeFinanceView
                     lang={lang}
+                    kumbungs={kumbungs}
+                    harvestHistory={harvestHistory}
+                    telemetryHistory={telemetryHistory}
+                    inventory={inventory}
+                    orders={orders}
+                    cloudDigest={cloudDigest}
                     ledger={coopLedger}
                     dailyRevenue={dailyRevenue}
                     monthlySales={monthlySales}

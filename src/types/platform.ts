@@ -26,6 +26,9 @@ export interface KumbungNode {
   id: string;
   name: string;
   location: string;
+  lat: number;
+  lng: number;
+  elevationM: number;
   species: string;
   temperature: number;
   humidity: number;
@@ -61,6 +64,44 @@ export interface IotThresholdConfig {
   humidityMinPct: number;
   humidityMaxPct: number;
   co2MaxPpm: number;
+}
+
+export type PrayerName = 'subuh' | 'dzuhur' | 'ashar' | 'maghrib' | 'isya';
+
+export type PrayerCalculationMethod = 'kemenag' | 'mwl' | 'umm_alqura';
+
+export type MistingScheduleMode = 'prayer' | 'interval';
+
+export interface PrayerMistingSlot {
+  prayer: PrayerName;
+  enabled: boolean;
+  offsetMinutes: number;
+  durationSeconds: number;
+}
+
+export interface MistingScheduleConfig {
+  enabled: boolean;
+  mode: MistingScheduleMode;
+  targetKumbungIds: string[];
+  method: PrayerCalculationMethod;
+  timezoneOffsetHours: number;
+  prayerSlots: PrayerMistingSlot[];
+  intervalHours: number;
+  intervalStartTime: string;
+  intervalEndTime: string;
+  intervalDurationSeconds: number;
+  skipIfHumidityAbovePct: number;
+}
+
+export interface MistingScheduleRunLog {
+  id: string;
+  slotLabel: string;
+  mode: MistingScheduleMode | 'manual_test';
+  triggeredAt: string;
+  durationSeconds: number;
+  status: 'executed' | 'completed' | 'skipped_humidity';
+  affectedChambers: string[];
+  detail: string;
 }
 
 export interface WarehouseItem {
@@ -179,6 +220,7 @@ export interface DailyRevenuePoint {
   revenueIdr: number;
   ordersCount: number;
   harvestKg: number;
+  avgTempC?: number;
 }
 
 export interface MonthlySalesPoint {

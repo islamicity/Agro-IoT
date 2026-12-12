@@ -4,6 +4,8 @@ import * as XLSX from 'xlsx';
 import type {
   CoopLedgerEntry,
   DailyRevenuePoint,
+  HistoricalCycleRecord,
+  KumbungNode,
   Language,
   MonthlySalesPoint,
 } from '../types/platform';
@@ -13,23 +15,492 @@ export interface ExportColumn {
   key: string;
 }
 
+function escapeCsvCell(value: string | number | boolean | null | undefined): string {
+  if (value === null || value === undefined) return '""';
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return `"${String(value)}"`;
+  }
+  const str = String(value);
+  const safe =
+    str !== '-' && /^[=+\-@\t\r]/.test(str) && !/^-\d+(\.\d+)?$/.test(str)
+      ? `'${str}`
+      : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 export function exportToCSV(
   filename: string,
   columns: ExportColumn[],
   rows: Array<Record<string, string | number | boolean>>,
 ): void {
-  const headerLine = columns.map((c) => `"${c.header.replace(/"/g, '""')}"`).join(',');
+  const headerLine = columns.map((c) => escapeCsvCell(c.header)).join(',');
   const dataLines = rows.map((row) =>
-    columns
-      .map((c) => {
-        const val = row[c.key] ?? '';
-        return `"${String(val).replace(/"/g, '""')}"`;
-      })
-      .join(','),
+    columns.map((c) => escapeCsvCell(row[c.key] ?? '')).join(','),
   );
-  const csvContent = '\uFEFF' + [headerLine, ...dataLines].join('\n');
+  const csvContent = '\uFEFF' + [headerLine, ...dataLines].join('\r\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   triggerDownload(blob, `${filename}.csv`);
+}
+
+export type HarvestFinanceCsvScope = 'combined' | 'harvest' | 'finance';
+
+export interface HarvestFinanceCsvParams {
+  lang: Language;
+  scope: HarvestFinanceCsvScope;
+  adminEmail: string;
+  kumbungs: KumbungNode[];
+  harvestHistory: HistoricalCycleRecord[];
+  dailyRevenue: DailyRevenuePoint[];
+  monthlySales: MonthlySalesPoint[];
+  ledger: CoopLedgerEntry[];
+  filename?: string;
+}
+
+export interface HarvestFinanceCsvResult {
+  filename: string;
+  rowCount: number;
+  generatedAt: string;
+}
+
+function toCsvRow(cells: Array<string | number | boolean | null | undefined>): string {
+  return cells.map((cell) => escapeCsvCell(cell)).join(',');
+}
+
+export function exportHarvestAndFinanceCSV({
+  lang,
+  scope,
+  adminEmail,
+  kumbungs,
+  harvestHistory,
+  dailyRevenue,
+  monthlySales,
+  ledger,
+  filename,
+}: HarvestFinanceCsvParams): HarvestFinanceCsvResult {
+  const isId = lang === 'id';
+  const isAr = lang === 'ar';
+  const now = new Date();
+  const dateStamp = now.toISOString().slice(0, 10);
+  const defaultPrefix =
+    scope === 'harvest'
+      ? 'kaffah_laporan_panen'
+      : scope === 'finance'
+        ? 'kaffah_laporan_keuangan_koperasi'
+        : 'kaffah_laporan_panen_dan_keuangan';
+  const resolvedName = filename || `${defaultPrefix}_${dateStamp}`;
+
+  const kumbungById: Record<string, KumbungNode> = {};
+  for (const node of kumbungs) {
+    kumbungById[node.id] = node;
+  }
+
+  const lines: string[] = [];
+  let rowCount = 0;
+
+  if (scope === 'harvest') {
+    lines.push(
+      toCsvRow([
+        isId ? 'Tipe Data' : isAr ? 'نوع البيانات' : 'Record Type',
+        isId ? 'ID Kumbung' : isAr ? 'معرّف الغرفة' : 'Chamber ID',
+        isId ? 'Nama Kumbung' : isAr ? 'اسم الغرفة' : 'Chamber Name',
+        isId ? 'Lokasi' : isAr ? 'الموقع' : 'Location',
+        isId ? 'Spesies Jamur' : isAr ? 'نوع الفطر' : 'Species',
+        isId ? 'Siklus / Periode' : isAr ? 'الدورة / الفترة' : 'Cycle / Period',
+        isId ? 'Tanggal Tanam' : isAr ? 'تاريخ الزراعة' : 'Planted Date',
+        isId ? 'Tanggal Panen' : isAr ? 'تاريخ الحصاد' : 'Harvest Date',
+        isId ? 'Volume / Estimasi Panen (kg)' : isAr ? 'حجم / تقدير الحصاد (كجم)' : 'Harvest / Est. Yield (kg)',
+        isId ? 'Efisiensi Biologis (%)' : isAr ? 'الكفاءة البيولوجية (%)' : 'Biological Efficiency (%)',
+        isId ? 'Kesiapan Panen (%)' : isAr ? 'جاهزية الحصاد (%)' : 'Readiness (%)',
+        isId ? 'Durasi Siklus (Hari)' : isAr ? 'مدة الدورة (يوم)' : 'Cycle Days',
+        isId ? 'Hemat Air (L)' : isAr ? 'توفير المياه (لتر)' : 'Water Saved (L)',
+        isId ? 'Energi (kWh/kg)' : isAr ? 'الطاقة (kWh/kg)' : 'Energy (kWh/kg)',
+      ]),
+    );
+
+    for (const node of kumbungs) {
+      lines.push(
+        toCsvRow([
+          isId ? 'Kumbung Aktif' : isAr ? 'غرفة نشطة' : 'Active Chamber',
+          node.id,
+          node.name,
+          node.location,
+          node.species,
+          isId ? 'Siklus Berjalan' : isAr ? 'الدورة الحالية' : 'Current Cycle',
+          '-',
+          dateStamp,
+          Number(node.estimatedYieldKg.toFixed(1)),
+          '-',
+          node.harvestReadinessPct,
+          '-',
+          node.waterSavedLiters,
+          node.energyKwhPerKg,
+        ]),
+      );
+      rowCount += 1;
+    }
+
+    for (const cycle of harvestHistory) {
+      const node = kumbungById[cycle.kumbungId];
+      lines.push(
+        toCsvRow([
+          isId ? 'Riwayat Siklus' : isAr ? 'سجل تاريخي' : 'Historical Cycle',
+          cycle.kumbungId,
+          node?.name ?? cycle.kumbungId,
+          node?.location ?? '-',
+          node?.species ?? '-',
+          cycle.cycleLabel,
+          cycle.plantedDate,
+          cycle.harvestDate,
+          Number(cycle.yieldKg.toFixed(1)),
+          Number(cycle.biologicalEfficiencyPct.toFixed(1)),
+          100,
+          cycle.cycleDays,
+          '-',
+          '-',
+        ]),
+      );
+      rowCount += 1;
+    }
+
+    for (const day of dailyRevenue) {
+      lines.push(
+        toCsvRow([
+          isId ? 'Panen Harian' : isAr ? 'حصاد يومي' : 'Daily Harvest',
+          'ALL',
+          isId ? 'Agregat Seluruh Kumbung' : isAr ? 'إجمالي جميع الغرف' : 'All Chambers Aggregate',
+          'Jawa Barat',
+          '-',
+          day.date,
+          '-',
+          day.date,
+          Number(day.harvestKg.toFixed(1)),
+          '-',
+          '-',
+          1,
+          '-',
+          '-',
+        ]),
+      );
+      rowCount += 1;
+    }
+  } else if (scope === 'finance') {
+    lines.push(
+      toCsvRow([
+        isId ? 'Kategori' : isAr ? 'الفئة' : 'Category',
+        isId ? 'Periode / Tanggal' : isAr ? 'الفترة / التاريخ' : 'Period / Date',
+        isId ? 'Referensi' : isAr ? 'المرجع' : 'Reference',
+        isId ? 'Anggota / Keterangan' : isAr ? 'العضو / البيان' : 'Member / Description',
+        isId ? 'Jenis Transaksi' : isAr ? 'نوع المعاملة' : 'Transaction Type',
+        isId ? 'Status' : isAr ? 'الحالة' : 'Status',
+        isId ? 'Pendapatan / Nominal (IDR)' : isAr ? 'الإيراد / المبلغ (IDR)' : 'Revenue / Amount (IDR)',
+        isId ? 'Bagi Hasil Petani 80% (IDR)' : isAr ? 'حصة المزارعين 80% (IDR)' : 'Farmer Share 80% (IDR)',
+        isId ? 'Margin Koperasi 20% (IDR)' : isAr ? 'هامش التعاونية 20% (IDR)' : 'Coop Margin 20% (IDR)',
+        isId ? 'Margin (%)' : isAr ? 'الهامش (%)' : 'Margin (%)',
+        isId ? 'Jumlah Order' : isAr ? 'عدد الطلبات' : 'Orders',
+      ]),
+    );
+
+    for (const m of monthlySales) {
+      lines.push(
+        toCsvRow([
+          isId ? 'Penjualan Bulanan' : isAr ? 'مبيعات شهرية' : 'Monthly Sales',
+          m.month,
+          `MTH-${m.month}`,
+          isId ? `Rekap Penjualan ${m.month}` : `Sales Recap ${m.month}`,
+          'monthly_summary',
+          isId ? 'Tercatat' : isAr ? 'مسجل' : 'Recorded',
+          Math.round(m.revenueIdr),
+          Math.round(m.coopShareIdr),
+          Math.round(Math.max(0, m.revenueIdr - m.coopShareIdr)),
+          Number(m.marginPct.toFixed(1)),
+          '-',
+        ]),
+      );
+      rowCount += 1;
+    }
+
+    for (const d of dailyRevenue) {
+      lines.push(
+        toCsvRow([
+          isId ? 'Pendapatan Harian' : isAr ? 'إيرادات يومية' : 'Daily Revenue',
+          d.date,
+          `DAY-${d.date}`,
+          isId ? `Penjualan Harian (${d.ordersCount} order)` : `Daily Sales (${d.ordersCount} orders)`,
+          'daily_summary',
+          isId ? 'Tercatat' : isAr ? 'مسجل' : 'Recorded',
+          Math.round(d.revenueIdr),
+          Math.round(d.revenueIdr * 0.8),
+          Math.round(d.revenueIdr * 0.2),
+          20,
+          d.ordersCount,
+        ]),
+      );
+      rowCount += 1;
+    }
+
+    for (const entry of ledger) {
+      lines.push(
+        toCsvRow([
+          isId ? 'Buku Besar Koperasi' : isAr ? 'دفتر الأستاذ التعاوني' : 'Cooperative Ledger',
+          entry.createdAt ? entry.createdAt.slice(0, 10) : '-',
+          entry.bankRef,
+          entry.memberName,
+          entry.type,
+          entry.status === 'settled'
+            ? isId
+              ? 'Lunas (API)'
+              : isAr
+                ? 'مكتمل'
+                : 'Settled'
+            : isId
+              ? 'Menunggu'
+              : isAr
+                ? 'قيد الانتظار'
+                : 'Pending',
+          Math.round(entry.amountIdr),
+          entry.type === 'harvest_payout' ? Math.round(entry.amountIdr) : 0,
+          entry.type === 'coop_fee' ? Math.round(entry.amountIdr) : 0,
+          '-',
+          '-',
+        ]),
+      );
+      rowCount += 1;
+    }
+  } else {
+    const totalMonthlyGross = monthlySales.reduce((sum, m) => sum + m.revenueIdr, 0);
+    const totalFarmerShare = monthlySales.reduce((sum, m) => sum + m.coopShareIdr, 0);
+    const totalCoopMargin = Math.max(0, totalMonthlyGross - totalFarmerShare);
+    const sevenDayRevenue = dailyRevenue.reduce((sum, d) => sum + d.revenueIdr, 0);
+    const sevenDayOrders = dailyRevenue.reduce((sum, d) => sum + d.ordersCount, 0);
+    const sevenDayHarvest = dailyRevenue.reduce((sum, d) => sum + d.harvestKg, 0);
+    const projectedActiveHarvest = kumbungs.reduce((sum, k) => sum + k.estimatedYieldKg, 0);
+    const totalHistoricalHarvest = harvestHistory.reduce((sum, h) => sum + h.yieldKg, 0);
+    const totalSettledLedger = ledger
+      .filter((l) => l.status === 'settled')
+      .reduce((sum, l) => sum + l.amountIdr, 0);
+
+    // Header Metadata
+    lines.push(
+      toCsvRow([
+        'ISLAMICITY 4B KAFFAH AGRO-IOT COOPERATIVE',
+        isId
+          ? 'Laporan Gabungan Panen & Keuangan Koperasi (CSV)'
+          : isAr
+            ? 'تقرير الحصاد والمالية التعاوني الموحد (CSV)'
+            : 'Combined Harvest & Cooperative Finance Report (CSV)',
+      ]),
+    );
+    lines.push(
+      toCsvRow([
+        'Admin',
+        adminEmail,
+        isId ? 'Tanggal Ekspor' : isAr ? 'تاريخ التصدير' : 'Exported At',
+        now.toISOString(),
+      ]),
+    );
+    lines.push('');
+
+    // KPI Summary
+    lines.push(
+      toCsvRow([
+        isId ? 'RINGKASAN EKSEKUTIF' : isAr ? 'الملخص التنفيذي' : 'EXECUTIVE SUMMARY',
+        isId ? 'Nilai' : isAr ? 'القيمة' : 'Value',
+        isId ? 'Satuan' : isAr ? 'الوحدة' : 'Unit',
+      ]),
+    );
+    const kpiRows: Array<[string, number, string]> = [
+      [isId ? 'Akumulasi Penjualan Bulanan' : 'Cumulative Monthly Sales', Math.round(totalMonthlyGross), 'IDR'],
+      [isId ? 'Bagi Hasil Petani (80%)' : 'Farmer Profit Share (80%)', Math.round(totalFarmerShare), 'IDR'],
+      [isId ? 'Margin Koperasi (20%)' : 'Cooperative Margin (20%)', Math.round(totalCoopMargin), 'IDR'],
+      [isId ? 'Pendapatan 7 Hari Terakhir' : 'Last 7-Day Revenue', Math.round(sevenDayRevenue), 'IDR'],
+      [isId ? 'Total Pesanan 7 Hari Terakhir' : 'Last 7-Day Orders', sevenDayOrders, 'order'],
+      [isId ? 'Total Panen 7 Hari Terakhir' : 'Last 7-Day Harvest Volume', Number(sevenDayHarvest.toFixed(1)), 'kg'],
+      [isId ? 'Estimasi Panen Kumbung Aktif' : 'Active Chambers Projected Yield', Number(projectedActiveHarvest.toFixed(1)), 'kg'],
+      [isId ? 'Total Panen Siklus Historis' : 'Historical Cycles Total Yield', Number(totalHistoricalHarvest.toFixed(1)), 'kg'],
+      [isId ? 'Pencairan Lunas API Bank' : 'Settled Bank API Payouts', Math.round(totalSettledLedger), 'IDR'],
+    ];
+    for (const r of kpiRows) {
+      lines.push(toCsvRow(r));
+    }
+    lines.push('');
+
+    // Section 1: Daily Revenue & Harvest Volume
+    lines.push(
+      toCsvRow([
+        isId
+          ? '1. PENDAPATAN HARIAN & VOLUME PANEN (7 HARI TERAKHIR)'
+          : '1. DAILY REVENUE & HARVEST VOLUME (LAST 7 DAYS)',
+      ]),
+    );
+    lines.push(
+      toCsvRow([
+        isId ? 'Tanggal' : 'Date',
+        isId ? 'Pendapatan Harian (IDR)' : 'Daily Revenue (IDR)',
+        isId ? 'Jumlah Order' : 'Orders',
+        isId ? 'Rata-Rata / Order (IDR)' : 'Avg / Order (IDR)',
+        isId ? 'Volume Panen (kg)' : 'Harvest Volume (kg)',
+      ]),
+    );
+    for (const d of dailyRevenue) {
+      const avgOrder = d.ordersCount > 0 ? d.revenueIdr / d.ordersCount : 0;
+      lines.push(
+        toCsvRow([
+          d.date,
+          Math.round(d.revenueIdr),
+          d.ordersCount,
+          Math.round(avgOrder),
+          Number(d.harvestKg.toFixed(1)),
+        ]),
+      );
+      rowCount += 1;
+    }
+    lines.push('');
+
+    // Section 2: Monthly Sales Performance
+    lines.push(
+      toCsvRow([
+        isId
+          ? '2. PERFORMA PENJUALAN BULANAN & BAGI HASIL'
+          : '2. MONTHLY SALES PERFORMANCE & PROFIT SHARE',
+      ]),
+    );
+    lines.push(
+      toCsvRow([
+        isId ? 'Bulan' : 'Month',
+        isId ? 'Penjualan Kotor (IDR)' : 'Gross Sales (IDR)',
+        isId ? 'Bagi Hasil Petani 80% (IDR)' : 'Farmer Share 80% (IDR)',
+        isId ? 'Margin Koperasi 20% (IDR)' : 'Coop Margin 20% (IDR)',
+        isId ? 'Margin (%)' : 'Margin (%)',
+      ]),
+    );
+    for (const m of monthlySales) {
+      lines.push(
+        toCsvRow([
+          m.month,
+          Math.round(m.revenueIdr),
+          Math.round(m.coopShareIdr),
+          Math.round(Math.max(0, m.revenueIdr - m.coopShareIdr)),
+          Number(m.marginPct.toFixed(1)),
+        ]),
+      );
+      rowCount += 1;
+    }
+    lines.push('');
+
+    // Section 3: Active Chambers Harvest Status
+    lines.push(
+      toCsvRow([
+        isId
+          ? '3. STATUS & ESTIMASI PANEN KUMBUNG AKTIF'
+          : '3. ACTIVE CHAMBERS HARVEST PROJECTION',
+      ]),
+    );
+    lines.push(
+      toCsvRow([
+        'ID',
+        isId ? 'Nama Kumbung' : 'Chamber Name',
+        isId ? 'Lokasi' : 'Location',
+        isId ? 'Spesies Jamur' : 'Species',
+        isId ? 'Kesiapan Panen (%)' : 'Readiness (%)',
+        isId ? 'Estimasi Panen (kg)' : 'Est. Yield (kg)',
+        isId ? 'Hemat Air (L)' : 'Water Saved (L)',
+        isId ? 'Energi (kWh/kg)' : 'Energy (kWh/kg)',
+      ]),
+    );
+    for (const k of kumbungs) {
+      lines.push(
+        toCsvRow([
+          k.id,
+          k.name,
+          k.location,
+          k.species,
+          k.harvestReadinessPct,
+          Number(k.estimatedYieldKg.toFixed(1)),
+          k.waterSavedLiters,
+          k.energyKwhPerKg,
+        ]),
+      );
+      rowCount += 1;
+    }
+    lines.push('');
+
+    // Section 4: Historical Harvest Cycles
+    lines.push(
+      toCsvRow([
+        isId ? '4. RIWAYAT SIKLUS PANEN HISTORIS' : '4. HISTORICAL HARVEST CYCLES',
+      ]),
+    );
+    lines.push(
+      toCsvRow([
+        isId ? 'ID Kumbung' : 'Chamber ID',
+        isId ? 'Nama Kumbung' : 'Chamber Name',
+        isId ? 'Siklus' : 'Cycle',
+        isId ? 'Tanggal Tanam' : 'Planted Date',
+        isId ? 'Tanggal Panen' : 'Harvest Date',
+        isId ? 'Hasil Panen (kg)' : 'Yield (kg)',
+        isId ? 'Efisiensi Biologis (%)' : 'Biological Efficiency (%)',
+        isId ? 'Durasi (Hari)' : 'Cycle Days',
+      ]),
+    );
+    for (const h of harvestHistory) {
+      lines.push(
+        toCsvRow([
+          h.kumbungId,
+          kumbungById[h.kumbungId]?.name ?? h.kumbungId,
+          h.cycleLabel,
+          h.plantedDate,
+          h.harvestDate,
+          Number(h.yieldKg.toFixed(1)),
+          Number(h.biologicalEfficiencyPct.toFixed(1)),
+          h.cycleDays,
+        ]),
+      );
+      rowCount += 1;
+    }
+    lines.push('');
+
+    // Section 5: Cooperative Ledger
+    lines.push(
+      toCsvRow([
+        isId
+          ? '5. BUKU BESAR KOPERASI & TRANSAKSI DIGITAL'
+          : '5. COOPERATIVE LEDGER & DIGITAL TRANSACTIONS',
+      ]),
+    );
+    lines.push(
+      toCsvRow([
+        isId ? 'Referensi Bank' : 'Bank Ref',
+        isId ? 'Anggota / Sumber' : 'Member / Source',
+        isId ? 'Jenis Transaksi' : 'Type',
+        isId ? 'Status' : 'Status',
+        isId ? 'Nominal (IDR)' : 'Amount (IDR)',
+        isId ? 'Waktu' : 'Timestamp',
+      ]),
+    );
+    for (const l of ledger) {
+      lines.push(
+        toCsvRow([
+          l.bankRef,
+          l.memberName,
+          l.type,
+          l.status === 'settled' ? (isId ? 'Lunas (API)' : 'Settled') : isId ? 'Menunggu' : 'Pending',
+          Math.round(l.amountIdr),
+          l.createdAt,
+        ]),
+      );
+      rowCount += 1;
+    }
+  }
+
+  const csvContent = '\uFEFF' + lines.join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  triggerDownload(blob, `${resolvedName}.csv`);
+
+  return {
+    filename: `${resolvedName}.csv`,
+    rowCount,
+    generatedAt: now.toISOString(),
+  };
 }
 
 export function exportToExcel(

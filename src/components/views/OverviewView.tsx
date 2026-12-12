@@ -14,6 +14,7 @@ import {
   PackageCheck,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
   Sprout,
   TrendingDown,
@@ -21,6 +22,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  CoopLedgerEntry,
   DailyRevenuePoint,
   GrowthAdvisorActuatorPatch,
   GrowthAdvisorAnalysis,
@@ -40,6 +42,7 @@ import {
 } from '../../types/platform';
 import { TRANSLATIONS } from '../../lib/i18n';
 import {
+  DailyHarvestTempLineChart,
   DailyRevenueBarChart,
   HistoricalHarvestPatternChart,
   KpiMonthlyMiniBars,
@@ -48,6 +51,8 @@ import {
   TelemetryYieldChart,
 } from '../Charts';
 import { ExportToolbar } from '../ExportToolbar';
+import { OfficialPdfModal } from '../OfficialPdfModal';
+import { SdgCertificationPanel } from '../SdgCertificationPanel';
 
 interface OverviewViewProps {
   lang: Language;
@@ -58,6 +63,8 @@ interface OverviewViewProps {
   monthlySales: MonthlySalesPoint[];
   inventory: WarehouseItem[];
   orders: PosOrder[];
+  ledger?: CoopLedgerEntry[];
+  adminEmail?: string;
   cloudDigest: string;
   iotWarnings?: string[];
   onNavigate: (section: NavSection) => void;
@@ -602,12 +609,17 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   monthlySales,
   inventory,
   orders,
+  ledger = [],
+  adminEmail = 'tamankuliner.islamicity@gmail.com',
   cloudDigest,
   iotWarnings = [],
   onNavigate,
   onActuateKumbung,
   onScheduleAction,
 }) => {
+  const [officialPdfOpen, setOfficialPdfOpen] = useState(false);
+  const [officialPdfIncludeSdg, setOfficialPdfIncludeSdg] = useState(false);
+  const [officialPdfFeedback, setOfficialPdfFeedback] = useState<string | null>(null);
   const t = TRANSLATIONS[lang];
   const kpiCopy = OVERVIEW_KPI_COPY[lang];
   const aiCopy = HARVEST_AI_COPY[lang];
@@ -885,20 +897,49 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </h1>
           <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">{t.overview.lead}</p>
         </div>
-        <ExportToolbar
-          lang={lang}
-          filename="kaffah_laporan_harian"
-          title="Laporan Pendapatan & Panen Harian 4B Kaffah"
-          subtitle="Islamicity 4B Kaffah Agro-IoT"
-          columns={[
-            { header: 'Tanggal', key: 'tanggal' },
-            { header: 'Pendapatan (IDR)', key: 'pendapatan_idr' },
-            { header: 'Total Pesanan', key: 'jumlah_pesanan' },
-            { header: 'Panen Jamur (Kg)', key: 'panen_kg' },
-          ]}
-          rows={exportRows}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setOfficialPdfIncludeSdg(false);
+              setOfficialPdfOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-500 transition-colors whitespace-nowrap shrink-0"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>
+              {lang === 'id'
+                ? 'PDF Resmi Berstempel'
+                : lang === 'ar'
+                  ? 'PDF رسمي مختوم'
+                  : 'Official Stamped PDF'}
+            </span>
+          </button>
+          <ExportToolbar
+            lang={lang}
+            filename="kaffah_laporan_harian"
+            title="Laporan Pendapatan & Panen Harian 4B Kaffah"
+            subtitle="Islamicity 4B Kaffah Agro-IoT"
+            columns={[
+              { header: 'Tanggal', key: 'tanggal' },
+              { header: 'Pendapatan (IDR)', key: 'pendapatan_idr' },
+              { header: 'Total Pesanan', key: 'jumlah_pesanan' },
+              { header: 'Panen Jamur (Kg)', key: 'panen_kg' },
+            ]}
+            rows={exportRows}
+          />
+        </div>
       </div>
+
+      {officialPdfFeedback && (
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{officialPdfFeedback}</span>
+        </div>
+      )}
 
       {/* Hero Facility Visual & Automated Sustainability Summary */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#111921] overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
@@ -1228,6 +1269,33 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Interactive Daily Harvest & Average Chamber Temperature Line Chart */}
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#111921] p-5">
+        <DailyHarvestTempLineChart
+          dailyRevenue={dailyRevenue}
+          telemetryHistory={telemetryHistory}
+          liveAvgTempC={
+            kumbungs.length > 0
+              ? Number(
+                  (kumbungs.reduce((sum, k) => sum + k.temperature, 0) / kumbungs.length).toFixed(1),
+                )
+              : avgTempWeek
+          }
+          lang={lang}
+        />
+      </section>
+
+      {/* Verified KOMPOS Certificate & SDG-Aligned Certification Recommendations */}
+      <SdgCertificationPanel
+        lang={lang}
+        kumbungs={kumbungs}
+        harvestHistory={harvestHistory}
+        onOpenOfficialPdfWithSdg={() => {
+          setOfficialPdfIncludeSdg(true);
+          setOfficialPdfOpen(true);
+        }}
+      />
 
       {/* AI Predictive Analytics & Automated Planting/Harvest Scheduling Module */}
       <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#111921] p-5 space-y-5">
@@ -2126,6 +2194,32 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           )}
         </div>
       </div>
+
+      <OfficialPdfModal
+        open={officialPdfOpen}
+        onClose={() => setOfficialPdfOpen(false)}
+        defaultScope="combined"
+        defaultIncludeSdg={officialPdfIncludeSdg}
+        lang={lang}
+        adminEmail={adminEmail}
+        cloudDigest={cloudDigest}
+        kumbungs={kumbungs}
+        harvestHistory={harvestHistory}
+        telemetryHistory={telemetryHistory}
+        dailyRevenue={dailyRevenue}
+        monthlySales={monthlySales}
+        inventory={inventory}
+        orders={orders}
+        ledger={ledger}
+        onExportSuccess={(res) => {
+          setOfficialPdfFeedback(
+            lang === 'id'
+              ? `Dokumen PDF resmi diunduh: ${res.documentNumber} · ${res.filename} (${res.pageCount} halaman)`
+              : `Official PDF downloaded: ${res.documentNumber} · ${res.filename} (${res.pageCount} pages)`,
+          );
+          setTimeout(() => setOfficialPdfFeedback(null), 7000);
+        }}
+      />
     </div>
   );
 };

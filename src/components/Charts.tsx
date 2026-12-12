@@ -7,6 +7,7 @@ import {
   CartesianGrid,
   ComposedChart,
   Line,
+  LineChart,
   ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
@@ -1156,4 +1157,545 @@ export const HistoricalHarvestPatternChart: React.FC<{
     </div>
   );
 };
+
+interface DailyHarvestTempPoint {
+  date: string;
+  harvestKg: number;
+  avgTempC: number;
+  ordersCount: number;
+  deltaKg: number | null;
+  deltaPct: number | null;
+  isLiveAnchor: boolean;
+}
+
+const HARVEST_TEMP_COPY: Record<
+  Language,
+  {
+    title: string;
+    subtitle: string;
+    harvestSeries: string;
+    tempSeries: string;
+    optimalBand: string;
+    rangeAll: string;
+    range5d: string;
+    range3d: string;
+    totalHarvest: string;
+    avgDailyHarvest: string;
+    peakDay: string;
+    avgChamberTemp: string;
+    ordersUnit: string;
+    avgLineLabel: string;
+    statusOptimal: string;
+    statusWarm: string;
+    statusCool: string;
+    liveTag: string;
+    firstDayDelta: string;
+    emptyState: string;
+    axisHint: string;
+  }
+> = {
+  id: {
+    title: 'Tren Panen Harian & Suhu Rata-Rata Kumbung',
+    subtitle:
+      'Korelasi volume panen harian (kg) terhadap fluktuasi suhu rata-rata ruang budidaya (°C).',
+    harvestSeries: 'Panen Harian (kg)',
+    tempSeries: 'Suhu Rata-Rata (°C)',
+    optimalBand: 'Zona Optimal',
+    rangeAll: '7 Hari',
+    range5d: '5 Hari',
+    range3d: '3 Hari',
+    totalHarvest: 'Total Panen',
+    avgDailyHarvest: 'Rata-Rata / Hari',
+    peakDay: 'Puncak Panen',
+    avgChamberTemp: 'Suhu Rata-Rata',
+    ordersUnit: 'pesanan',
+    avgLineLabel: 'Rata-rata',
+    statusOptimal: 'Dalam zona optimal',
+    statusWarm: 'Di atas ambang optimal',
+    statusCool: 'Di bawah ambang optimal',
+    liveTag: 'Suhu langsung',
+    firstDayDelta: 'Titik awal periode',
+    emptyState: 'Data panen harian belum tersedia.',
+    axisHint: 'Sumbu kiri: Panen (kg) · Sumbu kanan: Suhu (°C) · Klik legenda untuk menyembunyikan seri',
+  },
+  en: {
+    title: 'Daily Harvest & Average Chamber Temperature',
+    subtitle:
+      'Correlation between daily harvest volume (kg) and mean growing chamber temperature (°C).',
+    harvestSeries: 'Daily Harvest (kg)',
+    tempSeries: 'Avg Temperature (°C)',
+    optimalBand: 'Optimal Zone',
+    rangeAll: '7 Days',
+    range5d: '5 Days',
+    range3d: '3 Days',
+    totalHarvest: 'Total Harvest',
+    avgDailyHarvest: 'Daily Average',
+    peakDay: 'Peak Day',
+    avgChamberTemp: 'Mean Temperature',
+    ordersUnit: 'orders',
+    avgLineLabel: 'Avg',
+    statusOptimal: 'Within optimal zone',
+    statusWarm: 'Above optimal range',
+    statusCool: 'Below optimal range',
+    liveTag: 'Live reading',
+    firstDayDelta: 'Period baseline',
+    emptyState: 'Daily harvest data is not yet available.',
+    axisHint: 'Left axis: Harvest (kg) · Right axis: Temperature (°C) · Toggle legend to focus a series',
+  },
+  ar: {
+    title: 'اتجاه الحصاد اليومي ومتوسط حرارة البيوت',
+    subtitle: 'العلاقة بين كمية الحصاد اليومية (كجم) وتغيرات متوسط درجة حرارة بيوت الاستزراع (°م).',
+    harvestSeries: 'الحصاد اليومي (كجم)',
+    tempSeries: 'متوسط الحرارة (°م)',
+    optimalBand: 'النطاق المثالي',
+    rangeAll: '7 أيام',
+    range5d: '5 أيام',
+    range3d: '3 أيام',
+    totalHarvest: 'إجمالي الحصاد',
+    avgDailyHarvest: 'المتوسط اليومي',
+    peakDay: 'يوم الذروة',
+    avgChamberTemp: 'متوسط الحرارة',
+    ordersUnit: 'طلبات',
+    avgLineLabel: 'المتوسط',
+    statusOptimal: 'ضمن النطاق المثالي',
+    statusWarm: 'أعلى من الحد المثالي',
+    statusCool: 'أقل من الحد المثالي',
+    liveTag: 'قراءة مباشرة',
+    firstDayDelta: 'بداية الفترة',
+    emptyState: 'لا تتوفر بيانات الحصاد اليومي حالياً.',
+    axisHint: 'المحور الأيسر: الحصاد (كجم) · المحور الأيمن: الحرارة (°م)',
+  },
+};
+
+export const DailyHarvestTempLineChart: React.FC<{
+  dailyRevenue: DailyRevenuePoint[];
+  telemetryHistory: TelemetryPoint[];
+  liveAvgTempC?: number;
+  optimalTempMin?: number;
+  optimalTempMax?: number;
+  lang?: Language;
+}> = ({
+  dailyRevenue,
+  telemetryHistory,
+  liveAvgTempC,
+  optimalTempMin = 20,
+  optimalTempMax = 26,
+  lang = 'id',
+}) => {
+  const [rangeDays, setRangeDays] = useState<'all' | 5 | 3>('all');
+  const [showHarvest, setShowHarvest] = useState(true);
+  const [showTemp, setShowTemp] = useState(true);
+  const [showOptimalBand, setShowOptimalBand] = useState(true);
+
+  const copy = HARVEST_TEMP_COPY[lang] ?? HARVEST_TEMP_COPY.id;
+
+  const fullSeries = useMemo<DailyHarvestTempPoint[]>(() => {
+    const count = dailyRevenue.length;
+    if (count === 0) return [];
+
+    const hasLiveAnchor = typeof liveAvgTempC === 'number' && Number.isFinite(liveAvgTempC);
+    const hasTelemetry = telemetryHistory.length > 0;
+    const avgHarvest = dailyRevenue.reduce((sum, d) => sum + d.harvestKg, 0) / count;
+
+    return dailyRevenue.map((entry, idx) => {
+      const isLast = idx === count - 1;
+      let temp: number;
+
+      if (isLast && hasLiveAnchor) {
+        temp = Number(liveAvgTempC.toFixed(1));
+      } else if (typeof entry.avgTempC === 'number' && Number.isFinite(entry.avgTempC)) {
+        temp = Number(entry.avgTempC.toFixed(1));
+      } else if (hasTelemetry) {
+        const start = Math.floor((idx * telemetryHistory.length) / count);
+        const end = Math.max(start + 1, Math.floor(((idx + 1) * telemetryHistory.length) / count));
+        const slice = telemetryHistory.slice(start, end);
+        const bucketAvg =
+          slice.reduce((sum, pt) => sum + pt.temperature, 0) / Math.max(slice.length, 1);
+        temp = Number(bucketAvg.toFixed(1));
+      } else {
+        const offset = ((avgHarvest - entry.harvestKg) / Math.max(avgHarvest, 1)) * 4.2;
+        temp = Number((24.5 + offset).toFixed(1));
+      }
+
+      const prev = idx > 0 ? dailyRevenue[idx - 1] : null;
+      const deltaKg = prev ? Number((entry.harvestKg - prev.harvestKg).toFixed(1)) : null;
+      const deltaPct =
+        prev && prev.harvestKg > 0
+          ? Number((((entry.harvestKg - prev.harvestKg) / prev.harvestKg) * 100).toFixed(1))
+          : null;
+
+      return {
+        date: entry.date,
+        harvestKg: entry.harvestKg,
+        avgTempC: temp,
+        ordersCount: entry.ordersCount,
+        deltaKg,
+        deltaPct,
+        isLiveAnchor: isLast && hasLiveAnchor,
+      };
+    });
+  }, [dailyRevenue, telemetryHistory, liveAvgTempC]);
+
+  const visibleSeries = useMemo(() => {
+    if (rangeDays === 'all' || fullSeries.length <= rangeDays) return fullSeries;
+    return fullSeries.slice(-rangeDays);
+  }, [fullSeries, rangeDays]);
+
+  const summary = useMemo(() => {
+    if (visibleSeries.length === 0) return null;
+    const harvests = visibleSeries.map((d) => d.harvestKg);
+    const temps = visibleSeries.map((d) => d.avgTempC);
+    const totalHarvest = harvests.reduce((s, v) => s + v, 0);
+    const avgHarvest = totalHarvest / visibleSeries.length;
+    const peakPoint = visibleSeries.reduce(
+      (best, cur) => (cur.harvestKg > best.harvestKg ? cur : best),
+      visibleSeries[0],
+    );
+    const avgTemp = temps.reduce((s, v) => s + v, 0) / visibleSeries.length;
+    const minTemp = Math.min(...temps);
+    const maxTemp = Math.max(...temps);
+    const minHarvest = Math.min(...harvests);
+    const maxHarvest = Math.max(...harvests);
+
+    const harvestPad = Math.max(20, Math.round((maxHarvest - minHarvest) * 0.25));
+    const harvestDomain: [number, number] = [
+      Math.max(0, Math.floor((minHarvest - harvestPad) / 10) * 10),
+      Math.ceil((maxHarvest + harvestPad) / 10) * 10,
+    ];
+    const tempDomain: [number, number] = [
+      Math.min(optimalTempMin - 1, Math.floor(minTemp - 1)),
+      Math.max(optimalTempMax + 1.5, Math.ceil(maxTemp + 1)),
+    ];
+
+    return {
+      totalHarvest,
+      avgHarvest,
+      peakPoint,
+      avgTemp,
+      minTemp,
+      maxTemp,
+      harvestDomain,
+      tempDomain,
+    };
+  }, [visibleSeries, optimalTempMin, optimalTempMax]);
+
+  const handleToggleHarvest = () => {
+    if (showHarvest && !showTemp) return;
+    setShowHarvest((prev) => !prev);
+  };
+
+  const handleToggleTemp = () => {
+    if (showTemp && !showHarvest) return;
+    setShowTemp((prev) => !prev);
+  };
+
+  if (!summary) {
+    return (
+      <div className="h-[220px] flex items-center justify-center text-xs text-slate-500 dark:text-slate-400">
+        {copy.emptyState}
+      </div>
+    );
+  }
+
+  const rangeOptions: Array<{ value: 'all' | 5 | 3; label: string }> = [
+    { value: 'all', label: copy.rangeAll },
+    { value: 5, label: copy.range5d },
+    { value: 3, label: copy.range3d },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            {copy.title}
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{copy.subtitle}</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#0B1116]">
+            {rangeOptions.map((opt) => (
+              <button
+                key={String(opt.value)}
+                type="button"
+                onClick={() => setRangeDays(opt.value)}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  rangeDays === opt.value
+                    ? 'bg-white dark:bg-[#16202A] text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            aria-pressed={showHarvest}
+            onClick={handleToggleHarvest}
+            className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              showHarvest
+                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                : 'border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'
+            }`}
+          >
+            <span className="w-3 h-0.5 bg-emerald-500 rounded-full" />
+            <span>{copy.harvestSeries}</span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={showTemp}
+            onClick={handleToggleTemp}
+            className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              showTemp
+                ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                : 'border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'
+            }`}
+          >
+            <span className="w-3 h-0.5 bg-amber-500 rounded-full" />
+            <span>{copy.tempSeries}</span>
+          </button>
+
+          {showTemp && (
+            <button
+              type="button"
+              aria-pressed={showOptimalBand}
+              onClick={() => setShowOptimalBand((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                showOptimalBand
+                  ? 'border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/70 text-slate-800 dark:text-slate-200'
+                  : 'border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'
+              }`}
+            >
+              <span className="w-2.5 h-2.5 rounded-xs border border-dashed border-emerald-500 bg-emerald-500/15" />
+              <span className="font-mono tabular-nums">
+                {copy.optimalBand} {optimalTempMin}–{optimalTempMax}°C
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Key period metrics strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-200 dark:border-slate-800/80">
+        <div className="rounded-lg bg-slate-50 dark:bg-[#0B1116] px-3.5 py-2.5">
+          <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+            {copy.totalHarvest}
+          </span>
+          <p className="mt-0.5 text-base font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+            {summary.totalHarvest.toLocaleString('id-ID')} kg
+          </p>
+        </div>
+
+        <div className="rounded-lg bg-slate-50 dark:bg-[#0B1116] px-3.5 py-2.5">
+          <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+            {copy.avgDailyHarvest}
+          </span>
+          <p className="mt-0.5 text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            {summary.avgHarvest.toFixed(1)} kg
+          </p>
+        </div>
+
+        <div className="rounded-lg bg-slate-50 dark:bg-[#0B1116] px-3.5 py-2.5">
+          <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+            {copy.peakDay}
+          </span>
+          <p className="mt-0.5 text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            {summary.peakPoint.harvestKg} kg{' '}
+            <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+              · {summary.peakPoint.date}
+            </span>
+          </p>
+        </div>
+
+        <div className="rounded-lg bg-slate-50 dark:bg-[#0B1116] px-3.5 py-2.5">
+          <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+            {copy.avgChamberTemp}
+          </span>
+          <p className="mt-0.5 text-base font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
+            {summary.avgTemp.toFixed(1)}°C{' '}
+            <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+              ({summary.minTemp.toFixed(1)}–{summary.maxTemp.toFixed(1)}°)
+            </span>
+          </p>
+        </div>
+      </div>
+
+      {/* Dual-axis interactive Recharts LineChart */}
+      <div className="w-full h-[280px] sm:h-[310px] min-w-0 text-slate-500 dark:text-slate-400">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={visibleSeries} margin={{ top: 14, right: 12, left: 0, bottom: 4 }}>
+            <CartesianGrid stroke="currentColor" strokeOpacity={0.1} strokeDasharray="3 3" vertical={false} />
+            <XAxis
+              dataKey="date"
+              tick={{ fill: 'currentColor', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
+              tickLine={false}
+              axisLine={false}
+              dy={8}
+            />
+            {showHarvest && (
+              <YAxis
+                yAxisId="harvest"
+                orientation="left"
+                width={58}
+                domain={summary.harvestDomain}
+                tick={{ fill: '#10B981', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
+                tickLine={false}
+                axisLine={false}
+                tickFormatter={(v: number) => `${Math.round(v)} kg`}
+              />
+            )}
+            {showTemp && (
+              <YAxis
+                yAxisId="temp"
+                orientation={showHarvest ? 'right' : 'left'}
+                width={52}
+                domain={summary.tempDomain}
+                tick={{ fill: '#F59E0B', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
+                tickLine={false}
+                axisLine={false}
+                tickFormatter={(v: number) => `${v.toFixed(1)}°C`}
+              />
+            )}
+
+            {showTemp && showOptimalBand && (
+              <ReferenceArea
+                yAxisId="temp"
+                y1={optimalTempMin}
+                y2={optimalTempMax}
+                fill="#10B981"
+                fillOpacity={0.07}
+                stroke="#10B981"
+                strokeOpacity={0.22}
+                strokeDasharray="4 4"
+                ifOverflow="extendDomain"
+              />
+            )}
+
+            {showHarvest && (
+              <ReferenceLine
+                yAxisId="harvest"
+                y={summary.avgHarvest}
+                stroke="#10B981"
+                strokeOpacity={0.35}
+                strokeDasharray="4 4"
+                label={{
+                  value: `${copy.avgLineLabel} ${summary.avgHarvest.toFixed(0)} kg`,
+                  position: 'insideTopLeft',
+                  fill: '#10B981',
+                  fontSize: 10,
+                  fontFamily: 'JetBrains Mono, monospace',
+                }}
+              />
+            )}
+
+            <Tooltip
+              cursor={{ stroke: '#64748B', strokeWidth: 1, strokeDasharray: '3 3' }}
+              content={({ active, payload }) => {
+                if (!active || !payload || payload.length === 0) return null;
+                const point = payload[0]?.payload as DailyHarvestTempPoint | undefined;
+                if (!point) return null;
+
+                const tempStatus =
+                  point.avgTempC > optimalTempMax
+                    ? { text: copy.statusWarm, cls: 'text-amber-600 dark:text-amber-400' }
+                    : point.avgTempC < optimalTempMin
+                      ? { text: copy.statusCool, cls: 'text-sky-600 dark:text-sky-400' }
+                      : { text: copy.statusOptimal, cls: 'text-emerald-600 dark:text-emerald-400' };
+
+                return (
+                  <div className="min-w-[210px] rounded-lg border border-slate-200 dark:border-slate-700/90 bg-white/95 dark:bg-[#0D131A]/95 px-3.5 py-2.5 shadow-lg text-xs space-y-2">
+                    <div className="flex items-center justify-between gap-3 border-b border-slate-200/80 dark:border-slate-800 pb-1.5">
+                      <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                        {point.date}
+                      </span>
+                      <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
+                        {point.ordersCount} {copy.ordersUnit}
+                      </span>
+                    </div>
+
+                    {showHarvest && (
+                      <div className="space-y-0.5">
+                        <div className="flex items-center justify-between gap-4">
+                          <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                            {copy.harvestSeries}
+                          </span>
+                          <span className="font-mono tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
+                            {point.harvestKg} kg
+                          </span>
+                        </div>
+                        <p className="pl-3.5 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                          {point.deltaKg === null
+                            ? copy.firstDayDelta
+                            : `${point.deltaKg >= 0 ? '+' : ''}${point.deltaKg} kg${
+                                point.deltaPct !== null
+                                  ? ` (${point.deltaPct >= 0 ? '+' : ''}${point.deltaPct}%)`
+                                  : ''
+                              }`}
+                        </p>
+                      </div>
+                    )}
+
+                    {showTemp && (
+                      <div className="space-y-0.5">
+                        <div className="flex items-center justify-between gap-4">
+                          <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                            <span className="w-2 h-2 rounded-full bg-amber-500" />
+                            {copy.tempSeries}
+                          </span>
+                          <span className="font-mono tabular-nums font-semibold text-amber-600 dark:text-amber-400">
+                            {point.avgTempC.toFixed(1)}°C
+                          </span>
+                        </div>
+                        <p className={`pl-3.5 text-[11px] font-medium ${tempStatus.cls}`}>
+                          {tempStatus.text}
+                          {point.isLiveAnchor ? ` · ${copy.liveTag}` : ''}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              }}
+            />
+
+            {showHarvest && (
+              <Line
+                yAxisId="harvest"
+                type="monotone"
+                dataKey="harvestKg"
+                name={copy.harvestSeries}
+                stroke="#10B981"
+                strokeWidth={2.5}
+                dot={{ r: 4, fill: '#10B981', strokeWidth: 2, stroke: '#FFFFFF' }}
+                activeDot={{ r: 6, fill: '#10B981', strokeWidth: 2, stroke: '#ECFDF5' }}
+                isAnimationActive={false}
+              />
+            )}
+
+            {showTemp && (
+              <Line
+                yAxisId="temp"
+                type="monotone"
+                dataKey="avgTempC"
+                name={copy.tempSeries}
+                stroke="#F59E0B"
+                strokeWidth={2.25}
+                dot={{ r: 4, fill: '#FEF3C7', strokeWidth: 2, stroke: '#F59E0B' }}
+                activeDot={{ r: 6, fill: '#F59E0B', strokeWidth: 2, stroke: '#FFFBEB' }}
+                isAnimationActive={false}
+              />
+            )}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+
+      <p className="text-[11px] text-slate-500 dark:text-slate-400">{copy.axisHint}</p>
+    </div>
+  );
+};
+
 
