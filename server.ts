@@ -2528,6 +2528,674 @@ async function startServer() {
     }
   });
 
+  // Server-side Intelligent Virtual Assistant (Gemini Interactions API + Streaming + Live Function Calling + Search Grounding)
+  const assistantSessions = new Map<
+    string,
+    { lastInteractionId: string; ownerKey: string; updatedAt: number }
+  >();
+
+  app.post('/api/ai/assistant', async (req: Request, res: Response) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+      res.status(503).json({
+        error:
+          'GEMINI_API_KEY belum dikonfigurasi pada server. Periksa panel Settings > Secrets.',
+      });
+      return;
+    }
+
+    const {
+      message,
+      sessionId,
+      ownerKey = 'anonymous',
+      lang = 'id',
+      activeSection = 'overview',
+      thinkingDepth = 'medium',
+      imageBase64,
+      imageMimeType,
+      resetSession = false,
+      history = [],
+    } = req.body as {
+      message?: string;
+      sessionId?: string;
+      ownerKey?: string;
+      lang?: 'id' | 'en' | 'ar';
+      activeSection?: string;
+      thinkingDepth?: 'low' | 'medium' | 'high';
+      imageBase64?: string;
+      imageMimeType?: string;
+      resetSession?: boolean;
+      history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+    };
+
+    const trimmedMsg = (message || '').trim();
+    if (!trimmedMsg && !imageBase64) {
+      res.status(400).json({ error: 'Pesan atau gambar harus diisi.' });
+      return;
+    }
+
+    if (resetSession && sessionId) {
+      assistantSessions.delete(sessionId);
+    }
+
+    const cleanSessionId =
+      typeof sessionId === 'string' && sessionId.trim().length > 0
+        ? sessionId.trim().slice(0, 80)
+        : '';
+    const existingSession = cleanSessionId ? assistantSessions.get(cleanSessionId) : undefined;
+    const verifiedPrevId =
+      existingSession && existingSession.ownerKey === ownerKey
+        ? existingSession.lastInteractionId
+        : undefined;
+
+    const validDepth: 'low' | 'medium' | 'high' =
+      thinkingDepth === 'low' || thinkingDepth === 'high' ? thinkingDepth : 'medium';
+
+    const languageName =
+      lang === 'en' ? 'English' : lang === 'ar' ? 'Arabic' : 'Indonesian (Bahasa Indonesia)';
+
+    const systemInstruction = [
+      `You are "Kaffah Assistant", the senior intelligent agro-IoT, mycology, Sharia cooperative finance, supply chain, and sustainability copilot for Islamicity 4B Kaffah Agro-IoT.`,
+      `Always respond in ${languageName}.`,
+      `The user is currently viewing the "${activeSection}" workspace.`,
+      `Use the provided live platform tools whenever the user asks about current kumbung temperatures, humidity, CO2, harvest readiness, inventory stock, orders, cooperative revenue, 80/20 profit sharing, historical cycles, or SDG readiness — never fabricate live sensor numbers or IDR balances.`,
+      `If the user explicitly asks to turn misting, exhaust fans, UV sterilizer, or auto mode ON/OFF, or adjust target temperature/humidity for a kumbung chamber, invoke control_kumbung_actuator immediately and report the exact applied state.`,
+      `If the user wants to open a specific section (overview, iot, pos_inventory, blockchain, finance, security_api), invoke navigate_workspace.`,
+      `Use Google Search grounding when the user asks external/general agronomic, market, regulatory (BPJPH/BNSP/PSAT/SNI), or current-event questions outside internal cooperative records.`,
+      `Keep answers crisp, practical, well-structured with bullet points and exact numbers, and clearly distinguish measured tool outputs from recommendations.`,
+    ].join(' ');
+
+    const assistantTools = [
+      { type: 'google_search' as const },
+      {
+        type: 'function' as const,
+        name: 'get_live_kumbung_telemetry',
+        description:
+          'Fetch live microclimate readings (temperature, humidity, CO2, light lux, substrate moisture), actuator relay states, harvest readiness, yield estimates, water savings, and coordinates for active mushroom kumbung chambers.',
+        parameters: {
+          type: 'object',
+          properties: {
+            kumbungQuery: {
+              type: 'string',
+              description:
+                'Optional chamber ID (e.g., kmg-01) or partial chamber/species/location name. Omit to fetch all chambers.',
+            },
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        name: 'control_kumbung_actuator',
+        description:
+          'Actuate live IoT relays (misting, exhaust fan, UV sterilizer, auto mode) or set target temperature/humidity for a specific mushroom kumbung chamber.',
+        parameters: {
+          type: 'object',
+          properties: {
+            kumbungIdOrName: {
+              type: 'string',
+              description: 'Chamber ID (e.g., kmg-01) or chamber name (e.g., Kumbung 01 Bogor).',
+            },
+            mistingActive: { type: 'boolean', description: 'Turn misting sprayer ON (true) or OFF (false).' },
+            exhaustActive: { type: 'boolean', description: 'Turn exhaust ventilation ON (true) or OFF (false).' },
+            uvSterilizerActive: { type: 'boolean', description: 'Turn UV-C sterilizer ON (true) or OFF (false).' },
+            autoMode: { type: 'boolean', description: 'Enable (true) or disable (false) autonomous relay mode.' },
+            targetTemp: { type: 'number', description: 'Target temperature in °C (15 to 38).' },
+            targetHumidity: { type: 'number', description: 'Target relative humidity in % (60 to 98).' },
+          },
+          required: ['kumbungIdOrName'],
+        },
+      },
+      {
+        type: 'function' as const,
+        name: 'get_inventory_and_orders',
+        description:
+          'Retrieve current warehouse stock levels, low-stock alerts, total stock valuation, and recent POS / cold-chain orders.',
+        parameters: {
+          type: 'object',
+          properties: {
+            lowStockOnly: {
+              type: 'boolean',
+              description: 'If true, only return SKUs at or below minThresholdKg.',
+            },
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        name: 'get_cooperative_finance_summary',
+        description:
+          'Retrieve monthly cooperative sales, 80% farmer profit share vs 20% cooperative margin, 7-day daily revenue & harvest volume, and bank API ledger entries.',
+        parameters: {
+          type: 'object',
+          properties: {},
+        },
+      },
+      {
+        type: 'function' as const,
+        name: 'get_harvest_history_and_sdgs',
+        description:
+          'Retrieve historical mushroom harvest cycles (yield kg, biological efficiency %, cycle days) and SDG / KOMPOS certification baseline evidence.',
+        parameters: {
+          type: 'object',
+          properties: {},
+        },
+      },
+      {
+        type: 'function' as const,
+        name: 'navigate_workspace',
+        description:
+          'Switch the user interface to a specific workspace section in Islamicity 4B Kaffah Agro-IoT.',
+        parameters: {
+          type: 'object',
+          properties: {
+            section: {
+              type: 'string',
+              description:
+                'Target workspace section: overview, iot, pos_inventory, blockchain, finance, or security_api.',
+            },
+          },
+          required: ['section'],
+        },
+      },
+    ];
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const sendSse = (payload: Record<string, unknown>) => {
+      if (res.writableEnded) return;
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    const executeAssistantTool = (
+      name: string,
+      rawArgs: unknown,
+    ): { output: unknown; summary: string; uiAction?: Record<string, unknown> } => {
+      const args =
+        rawArgs && typeof rawArgs === 'object' ? (rawArgs as Record<string, unknown>) : {};
+
+      if (name === 'get_live_kumbung_telemetry') {
+        const q = typeof args.kumbungQuery === 'string' ? args.kumbungQuery.trim().toLowerCase() : '';
+        const matches = q
+          ? kumbungs.filter(
+              (k) =>
+                k.id.toLowerCase().includes(q) ||
+                k.name.toLowerCase().includes(q) ||
+                k.location.toLowerCase().includes(q) ||
+                k.species.toLowerCase().includes(q),
+            )
+          : kumbungs;
+        return {
+          output: {
+            count: matches.length,
+            chambers: matches.map((k) => ({
+              id: k.id,
+              name: k.name,
+              location: k.location,
+              lat: k.lat,
+              lng: k.lng,
+              elevationM: k.elevationM,
+              species: k.species,
+              temperatureC: k.temperature,
+              humidityPct: k.humidity,
+              co2Ppm: k.co2Ppm,
+              lux: k.lux,
+              substrateMoisturePct: k.substrateMoisture,
+              targetTempC: k.targetTemp,
+              targetHumidityPct: k.targetHumidity,
+              mistingActive: k.mistingActive,
+              exhaustActive: k.exhaustActive,
+              uvSterilizerActive: k.uvSterilizerActive,
+              autoMode: k.autoMode,
+              harvestReadinessPct: k.harvestReadinessPct,
+              estimatedYieldKg: k.estimatedYieldKg,
+              waterSavedLiters: k.waterSavedLiters,
+              energyKwhPerKg: k.energyKwhPerKg,
+            })),
+          },
+          summary: `${matches.length} kumbung`,
+        };
+      }
+
+      if (name === 'control_kumbung_actuator') {
+        const target =
+          typeof args.kumbungIdOrName === 'string'
+            ? args.kumbungIdOrName.trim().toLowerCase()
+            : '';
+        const node = kumbungs.find(
+          (k) => k.id.toLowerCase() === target || k.name.toLowerCase().includes(target),
+        );
+        if (!node) {
+          return {
+            output: { ok: false, error: `Kumbung "${args.kumbungIdOrName}" tidak ditemukan.` },
+            summary: 'Kumbung tidak ditemukan',
+          };
+        }
+        const changes: string[] = [];
+        if (typeof args.mistingActive === 'boolean') {
+          node.mistingActive = args.mistingActive;
+          changes.push(`Misting ${args.mistingActive ? 'ON' : 'OFF'}`);
+        }
+        if (typeof args.exhaustActive === 'boolean') {
+          node.exhaustActive = args.exhaustActive;
+          changes.push(`Exhaust ${args.exhaustActive ? 'ON' : 'OFF'}`);
+        }
+        if (typeof args.uvSterilizerActive === 'boolean') {
+          node.uvSterilizerActive = args.uvSterilizerActive;
+          changes.push(`UV ${args.uvSterilizerActive ? 'ON' : 'OFF'}`);
+        }
+        if (typeof args.autoMode === 'boolean') {
+          node.autoMode = args.autoMode;
+          changes.push(`Auto ${args.autoMode ? 'ON' : 'OFF'}`);
+        }
+        if (typeof args.targetTemp === 'number' && args.targetTemp >= 15 && args.targetTemp <= 38) {
+          node.targetTemp = args.targetTemp;
+          changes.push(`Target ${args.targetTemp}°C`);
+        }
+        if (
+          typeof args.targetHumidity === 'number' &&
+          args.targetHumidity >= 60 &&
+          args.targetHumidity <= 98
+        ) {
+          node.targetHumidity = args.targetHumidity;
+          changes.push(`Target RH ${args.targetHumidity}%`);
+        }
+        node.updatedAt = new Date().toISOString();
+        return {
+          output: {
+            ok: true,
+            kumbung: {
+              id: node.id,
+              name: node.name,
+              mistingActive: node.mistingActive,
+              exhaustActive: node.exhaustActive,
+              uvSterilizerActive: node.uvSterilizerActive,
+              autoMode: node.autoMode,
+              targetTemp: node.targetTemp,
+              targetHumidity: node.targetHumidity,
+            },
+          },
+          summary: `${node.name}: ${changes.join(', ') || 'diperbarui'}`,
+          uiAction: { type: 'kumbung_updated', node },
+        };
+      }
+
+      if (name === 'get_inventory_and_orders') {
+        const lowOnly = Boolean(args.lowStockOnly);
+        const items = lowOnly
+          ? inventory.filter((i) => i.stockKg <= i.minThresholdKg)
+          : inventory;
+        const totalStockKg = inventory.reduce((s, i) => s + i.stockKg, 0);
+        const totalValueIdr = inventory.reduce((s, i) => s + i.stockKg * i.unitPriceIdr, 0);
+        const lowCount = inventory.filter((i) => i.stockKg <= i.minThresholdKg).length;
+        return {
+          output: {
+            totalSkus: inventory.length,
+            lowStockCount: lowCount,
+            totalStockKg: Number(totalStockKg.toFixed(1)),
+            totalValuationIdr: Math.round(totalValueIdr),
+            items: items.map((i) => ({
+              id: i.id,
+              sku: i.sku,
+              name: i.name,
+              category: i.category,
+              warehouseName: i.warehouseName,
+              stockKg: i.stockKg,
+              minThresholdKg: i.minThresholdKg,
+              unitPriceIdr: i.unitPriceIdr,
+              lowStock: i.stockKg <= i.minThresholdKg,
+            })),
+            recentOrders: orders.slice(0, 8).map((o) => ({
+              orderNumber: o.orderNumber,
+              customerAlias: o.customerAlias,
+              totalIdr: o.totalIdr,
+              paymentMethod: o.paymentMethod,
+              paymentStatus: o.paymentStatus,
+              fulfillmentStatus: o.fulfillmentStatus,
+              coldChainTempC: o.coldChainTempC,
+            })),
+          },
+          summary: `${items.length} SKU (${lowCount} menipis)`,
+        };
+      }
+
+      if (name === 'get_cooperative_finance_summary') {
+        const totalMonthlyGross = monthlySales.reduce((s, m) => s + m.revenueIdr, 0);
+        const totalFarmerShare = monthlySales.reduce((s, m) => s + m.coopShareIdr, 0);
+        const totalCoopMargin = Math.max(0, totalMonthlyGross - totalFarmerShare);
+        const sevenDayRevenue = dailyRevenue.reduce((s, d) => s + d.revenueIdr, 0);
+        const sevenDayHarvestKg = dailyRevenue.reduce((s, d) => s + d.harvestKg, 0);
+        const totalSettledLedger = coopLedger
+          .filter((l) => l.status === 'settled')
+          .reduce((s, l) => s + l.amountIdr, 0);
+        return {
+          output: {
+            totalMonthlyGrossIdr: totalMonthlyGross,
+            farmerProfitShare80PctIdr: totalFarmerShare,
+            cooperativeMargin20PctIdr: totalCoopMargin,
+            sevenDayRevenueIdr: sevenDayRevenue,
+            sevenDayHarvestKg,
+            totalSettledLedgerIdr: totalSettledLedger,
+            monthlySales,
+            dailyRevenue,
+            ledgerEntries: coopLedger.slice(0, 8),
+          },
+          summary: `Rp ${Math.round(totalMonthlyGross).toLocaleString('id-ID')}`,
+        };
+      }
+
+      if (name === 'get_harvest_history_and_sdgs') {
+        const totalHistKg = historicalHarvestCycles.reduce((s, h) => s + h.yieldKg, 0);
+        const avgBePct =
+          historicalHarvestCycles.length > 0
+            ? historicalHarvestCycles.reduce((s, h) => s + h.biologicalEfficiencyPct, 0) /
+              historicalHarvestCycles.length
+            : 0;
+        const totalWaterSaved = kumbungs.reduce((s, k) => s + k.waterSavedLiters, 0);
+        return {
+          output: {
+            historicalCyclesCount: historicalHarvestCycles.length,
+            totalHistoricalYieldKg: Number(totalHistKg.toFixed(1)),
+            avgBiologicalEfficiencyPct: Number(avgBePct.toFixed(1)),
+            totalWaterSavedLiters: totalWaterSaved,
+            recentCycles: historicalHarvestCycles.slice(0, 10),
+            verifiedTrainingCertificate: {
+              title: 'Sertifikat Sekolah Tani: Peluang Usaha Budidaya Jamur Tiram',
+              number: 'KPD10-022 /EVENT/KOMPOS//IX/2026',
+              issuer: 'Komunitas Petani Depok Sejahtera (KOMPOS)',
+              hoursJp: 2,
+              sdgs: ['SDG 2', 'SDG 4', 'SDG 8', 'SDG 17'],
+            },
+          },
+          summary: `${historicalHarvestCycles.length} siklus · BE ${avgBePct.toFixed(1)}%`,
+        };
+      }
+
+      if (name === 'navigate_workspace') {
+        const rawSec = typeof args.section === 'string' ? args.section.trim() : '';
+        const validSections = [
+          'overview',
+          'iot',
+          'pos_inventory',
+          'blockchain',
+          'finance',
+          'security_api',
+        ];
+        if (!validSections.includes(rawSec)) {
+          return {
+            output: { ok: false, error: `Unknown section "${rawSec}"` },
+            summary: 'Section invalid',
+          };
+        }
+        return {
+          output: { ok: true, navigatedTo: rawSec },
+          summary: `Navigasi → ${rawSec}`,
+          uiAction: { type: 'navigate', section: rawSec },
+        };
+      }
+
+      return {
+        output: { error: `Unhandled tool: ${name}` },
+        summary: 'Tool tidak dikenal',
+      };
+    };
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const buildTurn1Input = (): unknown => {
+        const cleanHistory = Array.isArray(history)
+          ? history
+              .filter(
+                (h) =>
+                  h &&
+                  (h.role === 'user' || h.role === 'assistant') &&
+                  typeof h.text === 'string' &&
+                  h.text.trim().length > 0,
+              )
+              .slice(-8)
+          : [];
+
+        const userContent: Array<Record<string, unknown>> = [];
+        if (typeof imageBase64 === 'string' && imageBase64.length > 0) {
+          const stripped = imageBase64.replace(/^data:[^;]+;base64,/, '');
+          userContent.push({
+            type: 'image',
+            mime_type:
+              typeof imageMimeType === 'string' && imageMimeType.startsWith('image/')
+                ? imageMimeType
+                : 'image/jpeg',
+            data: stripped,
+          });
+        }
+        if (trimmedMsg) {
+          userContent.push({ type: 'text', text: trimmedMsg });
+        }
+
+        // If we have a valid previous_interaction_id, send just the new turn content;
+        // otherwise replay recent conversation turns so context persists smoothly across restarts.
+        if (verifiedPrevId || cleanHistory.length === 0) {
+          return userContent.length === 1 && userContent[0].type === 'text'
+            ? String(userContent[0].text)
+            : userContent;
+        }
+
+        return [
+          ...cleanHistory.map((turn) => ({
+            role: turn.role === 'assistant' ? 'model' : 'user',
+            content: [{ type: 'text', text: turn.text.slice(0, 2000) }],
+          })),
+          {
+            role: 'user',
+            content: userContent,
+          },
+        ];
+      };
+
+      const runStreamingTurn = async (params: {
+        input: unknown;
+        previousInteractionId?: string;
+      }): Promise<{
+        interactionId: string;
+        functionCalls: Array<{ id: string; name: string; arguments: unknown }>;
+        citations: Array<{ title?: string; url: string }>;
+      }> => {
+        const stream = await ai.interactions.create({
+          model: 'gemini-4-hydrogen',
+          input: params.input as Parameters<typeof ai.interactions.create>[0]['input'],
+          ...(params.previousInteractionId
+            ? { previous_interaction_id: params.previousInteractionId }
+            : {}),
+          system_instruction: systemInstruction,
+          tools: assistantTools as Parameters<typeof ai.interactions.create>[0]['tools'],
+          generation_config: {
+            thinking_level: validDepth,
+          },
+          stream: true,
+        });
+
+        let interactionId = '';
+        let completedSteps: Array<Record<string, unknown>> = [];
+        const streamedCalls = new Map<
+          string,
+          { id: string; name: string; arguments: unknown }
+        >();
+        const citationsMap = new Map<string, { title?: string; url: string }>();
+
+        for await (const event of stream) {
+          const ev = event as unknown as Record<string, unknown>;
+          const eventType = String(ev.event_type || '');
+
+          if (eventType === 'interaction.created' || eventType === 'interaction.completed') {
+            const inter = ev.interaction as Record<string, unknown> | undefined;
+            if (inter && typeof inter.id === 'string') {
+              interactionId = inter.id;
+            }
+            if (inter && Array.isArray(inter.steps)) {
+              completedSteps = inter.steps as Array<Record<string, unknown>>;
+            }
+          } else if (eventType === 'step.delta') {
+            const delta = ev.delta as Record<string, unknown> | undefined;
+            if (delta && delta.type === 'text' && typeof delta.text === 'string' && delta.text) {
+              sendSse({ type: 'delta', text: delta.text });
+            } else if (delta && delta.type === 'thought_summary') {
+              sendSse({
+                type: 'status',
+                text:
+                  lang === 'id'
+                    ? 'Menganalisis data Agro-IoT...'
+                    : lang === 'ar'
+                      ? 'جارٍ تحليل بيانات النظام...'
+                      : 'Analyzing Agro-IoT data...',
+              });
+            }
+          } else if (eventType === 'step.start' || eventType === 'step.stop') {
+            const step = ev.step as Record<string, unknown> | undefined;
+            if (step && step.type === 'function_call' && typeof step.id === 'string') {
+              streamedCalls.set(step.id, {
+                id: step.id,
+                name: String(step.name || ''),
+                arguments: step.arguments,
+              });
+            }
+          }
+        }
+
+        const callsFromSteps: Array<{ id: string; name: string; arguments: unknown }> = [];
+        for (const step of completedSteps) {
+          if (step.type === 'function_call' && typeof step.id === 'string') {
+            callsFromSteps.push({
+              id: step.id,
+              name: String(step.name || ''),
+              arguments: step.arguments,
+            });
+          } else if (step.type === 'model_output' && Array.isArray(step.content)) {
+            for (const block of step.content as Array<Record<string, unknown>>) {
+              if (block.type === 'text' && Array.isArray(block.annotations)) {
+                for (const ann of block.annotations as Array<Record<string, unknown>>) {
+                  if (ann.type === 'url_citation' && typeof ann.url === 'string') {
+                    citationsMap.set(ann.url, {
+                      url: ann.url,
+                      title: typeof ann.title === 'string' ? ann.title : undefined,
+                    });
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        return {
+          interactionId,
+          functionCalls:
+            callsFromSteps.length > 0 ? callsFromSteps : Array.from(streamedCalls.values()),
+          citations: Array.from(citationsMap.values()),
+        };
+      };
+
+      let turnResult: {
+        interactionId: string;
+        functionCalls: Array<{ id: string; name: string; arguments: unknown }>;
+        citations: Array<{ title?: string; url: string }>;
+      };
+
+      try {
+        turnResult = await runStreamingTurn({
+          input: buildTurn1Input(),
+          previousInteractionId: verifiedPrevId,
+        });
+      } catch (firstErr) {
+        const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+        // If previous_interaction_id expired (>1 day TTL), fall back cleanly to fresh turn replay
+        if (verifiedPrevId && (msg.includes('404') || msg.includes('400') || msg.includes('NOT_FOUND'))) {
+          if (cleanSessionId) assistantSessions.delete(cleanSessionId);
+          turnResult = await runStreamingTurn({
+            input: buildTurn1Input(),
+          });
+        } else {
+          throw firstErr;
+        }
+      }
+
+      const allCitations = new Map<string, { title?: string; url: string }>();
+      turnResult.citations.forEach((c) => allCitations.set(c.url, c));
+
+      let rounds = 0;
+      while (turnResult.functionCalls.length > 0 && rounds < 4) {
+        rounds += 1;
+        const resultSteps = turnResult.functionCalls.map((call) => {
+          sendSse({
+            type: 'status',
+            text:
+              lang === 'id'
+                ? `Menjalankan ${call.name.replace(/_/g, ' ')}...`
+                : `Running ${call.name.replace(/_/g, ' ')}...`,
+          });
+          const executed = executeAssistantTool(call.name, call.arguments);
+          sendSse({
+            type: 'tool_call',
+            name: call.name,
+            summary: executed.summary,
+            status: 'ok',
+          });
+          if (executed.uiAction) {
+            sendSse({ type: 'ui_action', action: executed.uiAction });
+          }
+          return {
+            type: 'function_result' as const,
+            call_id: call.id,
+            name: call.name,
+            result: JSON.stringify(executed.output),
+          };
+        });
+
+        turnResult = await runStreamingTurn({
+          input: resultSteps,
+          previousInteractionId: turnResult.interactionId || undefined,
+        });
+        turnResult.citations.forEach((c) => allCitations.set(c.url, c));
+      }
+
+      if (cleanSessionId && turnResult.interactionId) {
+        assistantSessions.set(cleanSessionId, {
+          lastInteractionId: turnResult.interactionId,
+          ownerKey,
+          updatedAt: Date.now(),
+        });
+      }
+
+      const citationsList = Array.from(allCitations.values());
+      if (citationsList.length > 0) {
+        sendSse({ type: 'citations', citations: citationsList });
+      }
+      sendSse({
+        type: 'done',
+        interactionId: turnResult.interactionId,
+      });
+      res.end();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unknown Gemini API error';
+      console.error('Virtual Assistant error:', msg);
+      const friendly =
+        msg.includes('PERMISSION_DENIED') || msg.includes('403') || msg.includes('API_KEY_INVALID')
+          ? 'API key Gemini tidak valid atau belum memiliki akses. Periksa Settings > Secrets.'
+          : msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')
+            ? 'Kuota API Gemini sedang padat. Silakan coba beberapa saat lagi atau cek paket kunci API.'
+            : `Asisten gagal merespons: ${msg}`;
+      sendSse({ type: 'error', error: friendly });
+      res.end();
+    }
+  });
+
   // Global error handler
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
     console.error('Server error:', err.message);

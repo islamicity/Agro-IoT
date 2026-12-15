@@ -104,6 +104,37 @@ export interface MistingScheduleRunLog {
   detail: string;
 }
 
+export type AssistantThinkingDepth = 'low' | 'medium' | 'high';
+
+export interface AssistantToolCallTrace {
+  name: string;
+  summary: string;
+  status: 'ok' | 'error';
+}
+
+export interface AssistantSourceCitation {
+  title?: string;
+  url: string;
+}
+
+export type AssistantUiAction =
+  | { type: 'kumbung_updated'; node: KumbungNode }
+  | { type: 'navigate'; section: NavSection };
+
+export interface AssistantChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  createdAt: string;
+  imagePreviewUrl?: string;
+  toolCalls?: AssistantToolCallTrace[];
+  citations?: AssistantSourceCitation[];
+  navTarget?: NavSection;
+  thinkingDepth?: AssistantThinkingDepth;
+  error?: boolean;
+}
+
+
 export interface WarehouseItem {
   id: string;
   sku: string;

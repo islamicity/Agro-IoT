@@ -21,10 +21,12 @@ import {
   Moon,
   RefreshCw,
   Search,
+  Sparkles,
   Sun,
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar } from './components/Sidebar';
+import { VirtualAssistantDrawer } from './components/VirtualAssistantDrawer';
 import { BlockchainTrackingView } from './components/views/BlockchainTrackingView';
 import { CooperativeFinanceView } from './components/views/CooperativeFinanceView';
 import { DEFAULT_IOT_THRESHOLDS, IotKumbungView } from './components/views/IotKumbungView';
@@ -116,6 +118,7 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [notifOpen, setNotifOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
 
   // Auth & RBAC & 2FA state (2FA token stored in React memory only)
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -1090,6 +1093,22 @@ export default function App() {
                 {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
 
+              {/* Kaffah Virtual Assistant Trigger */}
+              <button
+                type="button"
+                onClick={() => setAssistantOpen(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35 hover:bg-emerald-600/20 whitespace-nowrap shrink-0"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">
+                  {lang === 'en'
+                    ? 'Kaffah Assistant'
+                    : lang === 'ar'
+                      ? 'مساعد كفاح'
+                      : 'Asisten Kaffah'}
+                </span>
+              </button>
+
               {/* Notification Center */}
               <div className="relative">
                 <button
@@ -1282,6 +1301,21 @@ export default function App() {
           </main>
         </div>
       </div>
+
+      <VirtualAssistantDrawer
+        open={assistantOpen}
+        onOpen={() => setAssistantOpen(true)}
+        onClose={() => setAssistantOpen(false)}
+        lang={lang}
+        activeSection={activeSection}
+        ownerKey={firebaseUser?.email || 'tamankuliner.islamicity@gmail.com'}
+        kumbungs={kumbungs}
+        inventory={inventory}
+        onKumbungUpdated={(node) =>
+          setKumbungs((prev) => prev.map((k) => (k.id === node.id ? node : k)))
+        }
+        onNavigateSection={setActiveSection}
+      />
     </ErrorBoundary>
   );
 }
