@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import {
   CoopLedgerEntry,
+  DailyHarvestLogEntry,
   DailyRevenuePoint,
   GrowthAdvisorActuatorPatch,
   GrowthAdvisorAnalysis,
@@ -53,6 +54,10 @@ import {
 import { ExportToolbar } from '../ExportToolbar';
 import { OfficialPdfModal } from '../OfficialPdfModal';
 import { SdgCertificationPanel } from '../SdgCertificationPanel';
+import {
+  SmartDailyHarvestPanel,
+  type SmartDailyHarvestSubmitPayload,
+} from '../SmartDailyHarvestPanel';
 
 interface OverviewViewProps {
   lang: Language;
@@ -64,11 +69,16 @@ interface OverviewViewProps {
   inventory: WarehouseItem[];
   orders: PosOrder[];
   ledger?: CoopLedgerEntry[];
+  dailyHarvestLogs?: DailyHarvestLogEntry[];
   adminEmail?: string;
   cloudDigest: string;
   iotWarnings?: string[];
   onNavigate: (section: NavSection) => void;
   onActuateKumbung?: (kumbungId: string, patch: GrowthAdvisorActuatorPatch) => void;
+  onSubmitDailyHarvest?: (
+    payload: SmartDailyHarvestSubmitPayload,
+  ) => Promise<{ ok: boolean; message?: string; queuedOffline?: boolean }>;
+  onDeleteDailyHarvestLog?: (id: string) => Promise<void>;
   onScheduleAction?: (title: string, message: string) => void;
 }
 
@@ -610,11 +620,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   inventory,
   orders,
   ledger = [],
+  dailyHarvestLogs = [],
   adminEmail = 'tamankuliner.islamicity@gmail.com',
   cloudDigest,
   iotWarnings = [],
   onNavigate,
   onActuateKumbung,
+  onSubmitDailyHarvest,
+  onDeleteDailyHarvestLog,
   onScheduleAction,
 }) => {
   const [officialPdfOpen, setOfficialPdfOpen] = useState(false);
@@ -1285,6 +1298,21 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           lang={lang}
         />
       </section>
+
+      {/* Smart Daily Harvest Input Console */}
+      {onSubmitDailyHarvest && onDeleteDailyHarvestLog && (
+        <SmartDailyHarvestPanel
+          lang={lang}
+          kumbungs={kumbungs}
+          inventory={inventory}
+          dailyRevenue={dailyRevenue}
+          harvestHistory={harvestHistory}
+          harvestLogs={dailyHarvestLogs}
+          operatorDefault={adminEmail.split('@')[0] || 'Admin Koperasi'}
+          onSubmitHarvest={onSubmitDailyHarvest}
+          onDeleteHarvestLog={onDeleteDailyHarvestLog}
+        />
+      )}
 
       {/* Verified KOMPOS Certificate & SDG-Aligned Certification Recommendations */}
       <SdgCertificationPanel

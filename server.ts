@@ -964,6 +964,152 @@ const dailyRevenue = [
   { date: '01 Des', revenueIdr: 12450000, ordersCount: 23, harvestKg: 392, avgTempC: 23.6 },
 ];
 
+interface StoredDailyHarvestLog {
+  id: string;
+  dateIso: string;
+  dateLabel: string;
+  session: 'subuh' | 'pagi' | 'siang' | 'sore';
+  kumbungId: string;
+  kumbungName: string;
+  species: string;
+  inventoryItemId?: string;
+  inventorySku?: string;
+  grossKg: number;
+  gradeAKg: number;
+  gradeBKg: number;
+  rejectKg: number;
+  netSellableKg: number;
+  unitPriceIdr: number;
+  gradeBFactor: number;
+  totalValueIdr: number;
+  farmerShareIdr: number;
+  coopMarginIdr: number;
+  avgTempC: number;
+  humidityPct: number;
+  baglogCount?: number;
+  biologicalEfficiencyPct?: number;
+  qualityScore: number;
+  operatorName: string;
+  notes?: string;
+  syncedInventory: boolean;
+  syncedLedger: boolean;
+  syncedBlockchain: boolean;
+  blockchainHash?: string;
+  ledgerRef?: string;
+  createdAt: string;
+}
+
+const dailyHarvestLogs: StoredDailyHarvestLog[] = [
+  {
+    id: 'hrv-seed-01',
+    dateIso: '2026-12-01',
+    dateLabel: '01 Des',
+    session: 'pagi',
+    kumbungId: 'kmg-01',
+    kumbungName: 'Kumbung Al-Falah 01',
+    species: 'Jamur Tiram Putih (Pleurotus ostreatus)',
+    inventoryItemId: 'inv-01',
+    inventorySku: 'JTP-BGR-01',
+    grossKg: 54.0,
+    gradeAKg: 46.5,
+    gradeBKg: 5.5,
+    rejectKg: 2.0,
+    netSellableKg: 52.0,
+    unitPriceIdr: 22000,
+    gradeBFactor: 0.8,
+    totalValueIdr: 1119800,
+    farmerShareIdr: 895840,
+    coopMarginIdr: 223960,
+    avgTempC: 23.8,
+    humidityPct: 86.4,
+    baglogCount: 160,
+    biologicalEfficiencyPct: 81.2,
+    qualityScore: 93,
+    operatorName: 'Ust. Rahmat Hidayat',
+    notes: 'Tudung putih bersih, panen gelombang ke-2 optimal.',
+    syncedInventory: true,
+    syncedLedger: true,
+    syncedBlockchain: true,
+    ledgerRef: 'HRV-2612-001',
+    createdAt: new Date(Date.now() - 3 * 3600_000).toISOString(),
+  },
+  {
+    id: 'hrv-seed-02',
+    dateIso: '2026-12-01',
+    dateLabel: '01 Des',
+    session: 'subuh',
+    kumbungId: 'kmg-04',
+    kumbungName: 'Kumbung Amanah 04',
+    species: 'Jamur Merang (Volvariella volvacea)',
+    inventoryItemId: 'inv-04',
+    inventorySku: 'JMR-JKT-04',
+    grossKg: 42.5,
+    gradeAKg: 36.0,
+    gradeBKg: 4.5,
+    rejectKg: 2.0,
+    netSellableKg: 40.5,
+    unitPriceIdr: 42000,
+    gradeBFactor: 0.8,
+    totalValueIdr: 1663200,
+    farmerShareIdr: 1330560,
+    coopMarginIdr: 332640,
+    avgTempC: 29.8,
+    humidityPct: 82.1,
+    baglogCount: 120,
+    biologicalEfficiencyPct: 84.0,
+    qualityScore: 91,
+    operatorName: 'Kelompok Tani Sukabumi',
+    notes: 'Kuncup bulat prima siap kirim rantai dingin Jakarta.',
+    syncedInventory: true,
+    syncedLedger: true,
+    syncedBlockchain: true,
+    ledgerRef: 'HRV-2612-002',
+    createdAt: new Date(Date.now() - 8 * 3600_000).toISOString(),
+  },
+  {
+    id: 'hrv-seed-03',
+    dateIso: '2026-11-30',
+    dateLabel: '30 Nov',
+    session: 'sore',
+    kumbungId: 'kmg-02',
+    kumbungName: 'Kumbung Barokah 02',
+    species: 'Shiitake Organik (Lentinula edodes)',
+    inventoryItemId: 'inv-02',
+    inventorySku: 'SHK-BDG-02',
+    grossKg: 28.0,
+    gradeAKg: 22.0,
+    gradeBKg: 4.0,
+    rejectKg: 2.0,
+    netSellableKg: 26.0,
+    unitPriceIdr: 68000,
+    gradeBFactor: 0.8,
+    totalValueIdr: 1713600,
+    farmerShareIdr: 1370880,
+    coopMarginIdr: 342720,
+    avgTempC: 21.6,
+    humidityPct: 84.0,
+    baglogCount: 95,
+    biologicalEfficiencyPct: 74.5,
+    qualityScore: 89,
+    operatorName: 'Petani Cianjur Highland',
+    notes: 'Aroma kuat, sebagian dialokasikan ke stok kering ekspor.',
+    syncedInventory: true,
+    syncedLedger: true,
+    syncedBlockchain: true,
+    ledgerRef: 'HRV-2611-019',
+    createdAt: new Date(Date.now() - 26 * 3600_000).toISOString(),
+  },
+];
+
+const ID_MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+function formatDateIsoToShortLabel(dateIso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateIso.trim());
+  if (!match) return dateIso;
+  const monthIdx = Math.max(0, Math.min(11, Number(match[2]) - 1));
+  return `${match[3]} ${ID_MONTHS_SHORT[monthIdx]}`;
+}
+
 const monthlySales = [
   { month: 'Jul', revenueIdr: 186000000, coopShareIdr: 148800000, marginPct: 24.5 },
   { month: 'Agu', revenueIdr: 204500000, coopShareIdr: 163600000, marginPct: 25.1 },
@@ -1024,6 +1170,7 @@ async function startServer() {
     res.json({
       kumbungs,
       harvestHistory: historicalHarvestCycles,
+      dailyHarvestLogs,
       inventory,
       orders,
       blockchainEvents,
@@ -1104,6 +1251,274 @@ async function startServer() {
     }
 
     res.json({ item, alert: createdAlert });
+  });
+
+  // Smart Daily Harvest Entry -> Atomic Sync (dailyRevenue + inventory + blockchain + coopLedger + notification)
+  app.post('/api/harvest/daily', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as {
+      dateIso?: string;
+      session?: 'subuh' | 'pagi' | 'siang' | 'sore';
+      kumbungId?: string;
+      inventoryItemId?: string;
+      grossKg?: number;
+      gradeAKg?: number;
+      gradeBKg?: number;
+      rejectKg?: number;
+      unitPriceIdr?: number;
+      gradeBFactor?: number;
+      avgTempC?: number;
+      humidityPct?: number;
+      baglogCount?: number;
+      operatorName?: string;
+      notes?: string;
+      syncInventory?: boolean;
+      syncLedger?: boolean;
+      syncBlockchain?: boolean;
+    };
+
+    const node = kumbungs.find((k) => k.id === body.kumbungId);
+    if (!node) {
+      res.status(400).json({ error: 'Valid kumbungId is required' });
+      return;
+    }
+
+    const gradeAKg = Math.max(0, Number(body.gradeAKg ?? 0));
+    const gradeBKg = Math.max(0, Number(body.gradeBKg ?? 0));
+    const rejectKg = Math.max(0, Number(body.rejectKg ?? 0));
+    const grossFromGrades = Number((gradeAKg + gradeBKg + rejectKg).toFixed(2));
+    const rawGross = Number(body.grossKg ?? grossFromGrades);
+    const grossKg = grossFromGrades > 0 ? grossFromGrades : Math.max(0, Number(rawGross.toFixed(2)));
+
+    if (!Number.isFinite(grossKg) || grossKg <= 0) {
+      res.status(400).json({ error: 'Harvest weight must be greater than 0 kg' });
+      return;
+    }
+
+    const finalGradeAKg = grossFromGrades > 0 ? Number(gradeAKg.toFixed(2)) : Number((grossKg * 0.85).toFixed(2));
+    const finalGradeBKg = grossFromGrades > 0 ? Number(gradeBKg.toFixed(2)) : Number((grossKg * 0.12).toFixed(2));
+    const finalRejectKg = grossFromGrades > 0 ? Number(rejectKg.toFixed(2)) : Number((grossKg - finalGradeAKg - finalGradeBKg).toFixed(2));
+    const netSellableKg = Number((finalGradeAKg + finalGradeBKg).toFixed(2));
+
+    const matchedInv = body.inventoryItemId
+      ? inventory.find((i) => i.id === body.inventoryItemId)
+      : inventory.find((i) => i.category === 'Fresh Mushroom' && i.id.endsWith(node.id.slice(-2)));
+
+    const unitPriceIdr = Math.max(
+      1000,
+      Math.round(Number(body.unitPriceIdr ?? matchedInv?.unitPriceIdr ?? 25000)),
+    );
+    const gradeBFactor = Math.max(0.4, Math.min(1, Number(body.gradeBFactor ?? 0.8)));
+
+    const totalValueIdr = Math.round(
+      finalGradeAKg * unitPriceIdr + finalGradeBKg * unitPriceIdr * gradeBFactor,
+    );
+    const farmerShareIdr = Math.round(totalValueIdr * 0.8);
+    const coopMarginIdr = totalValueIdr - farmerShareIdr;
+
+    const avgTempC = Number(
+      Math.max(10, Math.min(45, Number(body.avgTempC ?? node.temperature))).toFixed(1),
+    );
+    const humidityPct = Number(
+      Math.max(40, Math.min(100, Number(body.humidityPct ?? node.humidity))).toFixed(1),
+    );
+    const baglogCount =
+      typeof body.baglogCount === 'number' && Number.isFinite(body.baglogCount) && body.baglogCount > 0
+        ? Math.round(body.baglogCount)
+        : undefined;
+    // Standard dry substrate mass ~0.4 kg/baglog for oyster/shiitake BE estimation
+    const biologicalEfficiencyPct = baglogCount
+      ? Number(((grossKg / Math.max(baglogCount * 0.4, 1)) * 100).toFixed(1))
+      : undefined;
+
+    const gradeAPct = grossKg > 0 ? (finalGradeAKg / grossKg) * 100 : 0;
+    const rejectPct = grossKg > 0 ? (finalRejectKg / grossKg) * 100 : 0;
+    const qualityScore = Math.max(
+      20,
+      Math.min(100, Math.round(62 + gradeAPct * 0.38 - rejectPct * 1.35)),
+    );
+
+    const nowIso = new Date().toISOString();
+    const dateIso =
+      typeof body.dateIso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.dateIso.trim())
+        ? body.dateIso.trim()
+        : nowIso.slice(0, 10);
+    const dateLabel = formatDateIsoToShortLabel(dateIso);
+    const session =
+      body.session && ['subuh', 'pagi', 'siang', 'sore'].includes(body.session)
+        ? body.session
+        : 'pagi';
+
+    const shouldSyncInv = body.syncInventory !== false && Boolean(matchedInv) && netSellableKg > 0;
+    const shouldSyncLedger = body.syncLedger !== false && farmerShareIdr > 0;
+    const shouldSyncChain = body.syncBlockchain !== false;
+
+    let updatedInventoryItem = null;
+    if (shouldSyncInv && matchedInv) {
+      matchedInv.stockKg = Number((matchedInv.stockKg + netSellableKg).toFixed(2));
+      matchedInv.updatedAt = nowIso;
+      updatedInventoryItem = { ...matchedInv };
+    }
+
+    let createdLedgerEntry = null;
+    if (shouldSyncLedger) {
+      const ref = `HRV-${Date.now().toString().slice(-6)}`;
+      createdLedgerEntry = {
+        id: `led-hrv-${Date.now()}`,
+        memberUid: 'system-coop',
+        memberName: `${node.name} · ${body.operatorName?.trim() || 'Panen Harian'}`.slice(0, 100),
+        type: 'harvest_payout' as const,
+        amountIdr: farmerShareIdr,
+        bankRef: ref,
+        status: 'pending' as const,
+        createdAt: nowIso,
+      };
+      coopLedger.unshift(createdLedgerEntry);
+    }
+
+    let createdBlock = null;
+    if (shouldSyncChain) {
+      const prev = blockchainEvents[blockchainEvents.length - 1];
+      const previousHash = prev ? prev.payloadHash : genesisHash;
+      const batchCode = matchedInv?.batchCode ?? `HRV-${node.id.toUpperCase()}-${dateIso.replace(/-/g, '')}`;
+      const stage = `Panen Harian (${session}) ${netSellableKg} kg`;
+      const payloadHash = sha256(
+        `${previousHash}|${batchCode}|${stage}|${node.name}|${totalValueIdr}|${nowIso}`,
+      );
+      createdBlock = {
+        id: `blk-hrv-${Date.now()}`,
+        blockIndex: (prev?.blockIndex || 0) + 1,
+        batchCode,
+        stage: stage.slice(0, 64),
+        location: node.location,
+        actorUid: 'system-coop',
+        actorName: (body.operatorName || 'Petani 4B Kaffah').trim().slice(0, 100),
+        payloadHash,
+        previousHash,
+        verified: true,
+        createdAt: nowIso,
+      };
+      blockchainEvents.push(createdBlock);
+    }
+
+    // Update dailyRevenue trend line immediately so Overview charts reflect the entry
+    let dayPoint = dailyRevenue.find((d) => d.date === dateLabel);
+    if (!dayPoint) {
+      dayPoint = {
+        date: dateLabel,
+        revenueIdr: totalValueIdr,
+        ordersCount: 0,
+        harvestKg: Number(netSellableKg.toFixed(1)),
+        avgTempC,
+      };
+      dailyRevenue.push(dayPoint);
+      if (dailyRevenue.length > 14) {
+        dailyRevenue.shift();
+      }
+    } else {
+      const prevKg = dayPoint.harvestKg;
+      const combinedKg = prevKg + netSellableKg;
+      dayPoint.harvestKg = Number(combinedKg.toFixed(1));
+      dayPoint.revenueIdr += totalValueIdr;
+      dayPoint.avgTempC = Number(
+        (((dayPoint.avgTempC ?? avgTempC) * prevKg + avgTempC * netSellableKg) / Math.max(combinedKg, 1)).toFixed(1),
+      );
+    }
+
+    // Update chamber estimated yield lightly if logged today
+    node.updatedAt = nowIso;
+
+    const entry: StoredDailyHarvestLog = {
+      id: `hrv-${Date.now()}`,
+      dateIso,
+      dateLabel,
+      session,
+      kumbungId: node.id,
+      kumbungName: node.name,
+      species: node.species,
+      inventoryItemId: matchedInv?.id,
+      inventorySku: matchedInv?.sku,
+      grossKg: Number(grossKg.toFixed(2)),
+      gradeAKg: finalGradeAKg,
+      gradeBKg: finalGradeBKg,
+      rejectKg: finalRejectKg,
+      netSellableKg,
+      unitPriceIdr,
+      gradeBFactor,
+      totalValueIdr,
+      farmerShareIdr,
+      coopMarginIdr,
+      avgTempC,
+      humidityPct,
+      baglogCount,
+      biologicalEfficiencyPct,
+      qualityScore,
+      operatorName: (body.operatorName || 'Tim Panen Kaffah').trim().slice(0, 80),
+      notes: body.notes?.trim().slice(0, 280) || undefined,
+      syncedInventory: shouldSyncInv,
+      syncedLedger: shouldSyncLedger,
+      syncedBlockchain: shouldSyncChain,
+      blockchainHash: createdBlock?.payloadHash,
+      ledgerRef: createdLedgerEntry?.bankRef,
+      createdAt: nowIso,
+    };
+
+    dailyHarvestLogs.unshift(entry);
+    if (dailyHarvestLogs.length > 60) {
+      dailyHarvestLogs.pop();
+    }
+
+    const notif = {
+      id: `notif-hrv-${Date.now()}`,
+      channel: 'system' as const,
+      severity: rejectPct > 12 ? ('warning' as const) : ('info' as const),
+      title: `Panen Harian Tercatat: ${node.name}`,
+      message: `${netSellableKg} kg jual (Grade A ${finalGradeAKg} kg, Afkir ${finalRejectKg} kg) · Nilai Rp ${totalValueIdr.toLocaleString('id-ID')} · Skor ${qualityScore}/100.`,
+      read: false,
+      createdAt: nowIso,
+    };
+    notifications.unshift(notif);
+
+    res.json({
+      entry,
+      dailyRevenue,
+      inventoryItem: updatedInventoryItem,
+      ledgerEntry: createdLedgerEntry,
+      blockchainEvent: createdBlock,
+      notification: notif,
+    });
+  });
+
+  app.delete('/api/harvest/daily/:id', (req: Request, res: Response) => {
+    const idx = dailyHarvestLogs.findIndex((item) => item.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Daily harvest log not found' });
+      return;
+    }
+    const [removed] = dailyHarvestLogs.splice(idx, 1);
+
+    // Reverse dailyRevenue delta smoothly
+    const dayPoint = dailyRevenue.find((d) => d.date === removed.dateLabel);
+    if (dayPoint) {
+      dayPoint.harvestKg = Math.max(0, Number((dayPoint.harvestKg - removed.netSellableKg).toFixed(1)));
+      dayPoint.revenueIdr = Math.max(0, dayPoint.revenueIdr - removed.totalValueIdr);
+    }
+
+    // Reverse inventory stock if it was synced
+    let updatedInventoryItem = null;
+    if (removed.syncedInventory && removed.inventoryItemId) {
+      const inv = inventory.find((i) => i.id === removed.inventoryItemId);
+      if (inv) {
+        inv.stockKg = Math.max(0, Number((inv.stockKg - removed.netSellableKg).toFixed(2)));
+        inv.updatedAt = new Date().toISOString();
+        updatedInventoryItem = { ...inv };
+      }
+    }
+
+    res.json({
+      removedId: removed.id,
+      dailyRevenue,
+      inventoryItem: updatedInventoryItem,
+    });
   });
 
   // Integrated POS Checkout -> Stock Deduction + Banking Settlement + Blockchain Mint + WhatsApp Notification
@@ -2533,6 +2948,57 @@ async function startServer() {
     string,
     { lastInteractionId: string; ownerKey: string; updatedAt: number }
   >();
+
+  // AI Natural-Language Smart Harvest Input Parser
+  app.post('/api/ai/parse-harvest', async (req: Request, res: Response) => {
+    const { text, defaultDateIso } = (req.body ?? {}) as {
+      text?: string;
+      defaultDateIso?: string;
+    };
+    if (!text || typeof text !== 'string' || !text.trim()) {
+      res.status(400).json({ error: 'Input text is required' });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+      res.status(503).json({ error: 'AI parser unavailable — using local smart parser' });
+      return;
+    }
+
+    try {
+      const ai = new GoogleGenAI({ apiKey });
+      const chamberList = kumbungs
+        .map((k) => `${k.id}: ${k.name} (${k.species}, live temp ${k.temperature}C, RH ${k.humidity}%)`)
+        .join('\n');
+
+      const prompt = [
+        'Extract structured daily mushroom harvest fields from the operator note below.',
+        `Today default date: ${defaultDateIso || new Date().toISOString().slice(0, 10)}.`,
+        'Available chambers:',
+        chamberList,
+        'Return strict JSON with only fields that are explicitly mentioned or strongly implied:',
+        '{"kumbungId":"string","dateIso":"YYYY-MM-DD","session":"subuh|pagi|siang|sore","grossKg":number,"gradeAKg":number,"gradeBKg":number,"rejectKg":number,"unitPriceIdr":number,"avgTempC":number,"humidityPct":number,"baglogCount":number,"notes":"string","confidence":number}',
+        'Operator note:',
+        text.trim().slice(0, 500),
+      ].join('\n');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          temperature: 0.1,
+        },
+      });
+
+      const rawText = (response.text || '').trim();
+      const parsed = JSON.parse(rawText) as Record<string, unknown>;
+      res.json({ draft: { ...parsed, source: 'ai' } });
+    } catch {
+      res.status(502).json({ error: 'Failed to parse harvest note with AI' });
+    }
+  });
 
   app.post('/api/ai/assistant', async (req: Request, res: Response) => {
     const apiKey = process.env.GEMINI_API_KEY;

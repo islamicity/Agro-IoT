@@ -254,6 +254,60 @@ export interface DailyRevenuePoint {
   avgTempC?: number;
 }
 
+export type DailyHarvestSession = 'subuh' | 'pagi' | 'siang' | 'sore';
+
+export interface DailyHarvestLogEntry {
+  id: string;
+  dateIso: string;
+  dateLabel: string;
+  session: DailyHarvestSession;
+  kumbungId: string;
+  kumbungName: string;
+  species: string;
+  inventoryItemId?: string;
+  inventorySku?: string;
+  grossKg: number;
+  gradeAKg: number;
+  gradeBKg: number;
+  rejectKg: number;
+  netSellableKg: number;
+  unitPriceIdr: number;
+  gradeBFactor: number;
+  totalValueIdr: number;
+  farmerShareIdr: number;
+  coopMarginIdr: number;
+  avgTempC: number;
+  humidityPct: number;
+  baglogCount?: number;
+  biologicalEfficiencyPct?: number;
+  qualityScore: number;
+  operatorName: string;
+  notes?: string;
+  syncedInventory: boolean;
+  syncedLedger: boolean;
+  syncedBlockchain: boolean;
+  blockchainHash?: string;
+  ledgerRef?: string;
+  createdAt: string;
+}
+
+export interface ParsedHarvestDraft {
+  kumbungId?: string;
+  dateIso?: string;
+  session?: DailyHarvestSession;
+  grossKg?: number;
+  gradeAKg?: number;
+  gradeBKg?: number;
+  rejectKg?: number;
+  unitPriceIdr?: number;
+  avgTempC?: number;
+  humidityPct?: number;
+  baglogCount?: number;
+  notes?: string;
+  confidence?: number;
+  source?: 'ai' | 'local';
+}
+
 export interface MonthlySalesPoint {
   month: string;
   revenueIdr: number;
@@ -263,7 +317,7 @@ export interface MonthlySalesPoint {
 
 export interface OfflineMutation {
   id: string;
-  type: 'iot_actuate' | 'pos_checkout' | 'stock_adjust' | 'order_status';
+  type: 'iot_actuate' | 'pos_checkout' | 'stock_adjust' | 'order_status' | 'daily_harvest';
   endpoint: string;
   method: 'POST' | 'PATCH';
   payload: Record<string, unknown>;

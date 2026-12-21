@@ -61,6 +61,7 @@ import {
   ApiIntegration,
   BlockchainEvent,
   CoopLedgerEntry,
+  DailyHarvestLogEntry,
   DailyRevenuePoint,
   DecryptedCustomerPII,
   EncryptedCustomerRecord,
@@ -78,6 +79,8 @@ import {
   UserRole,
   WarehouseItem,
 } from './types/platform';
+import { type SmartDailyHarvestSubmitPayload } from './components/SmartDailyHarvestPanel';
+import { computeHarvestMetrics, formatIsoToShortDate } from './lib/smartHarvest';
 
 interface BootstrapResponse {
   kumbungs: KumbungNode[];
@@ -91,6 +94,7 @@ interface BootstrapResponse {
   integrations: ApiIntegration[];
   dailyRevenue: DailyRevenuePoint[];
   monthlySales: MonthlySalesPoint[];
+  dailyHarvestLogs?: DailyHarvestLogEntry[];
   cloudVerification: {
     digest: string;
     verifiedAt: string;
@@ -164,6 +168,9 @@ export default function App() {
   );
   const [monthlySales, setMonthlySales] = useState<MonthlySalesPoint[]>(() =>
     loadOfflineSnapshot('monthlySales', []),
+  );
+  const [dailyHarvestLogs, setDailyHarvestLogs] = useState<DailyHarvestLogEntry[]>(() =>
+    loadOfflineSnapshot('dailyHarvestLogs', [] as DailyHarvestLogEntry[]),
   );
   const [cloudDigest, setCloudDigest] = useState('verifying...');
   const [offlineQueueCount, setOfflineQueueCount] = useState(() => getOfflineQueue().length);
@@ -289,6 +296,10 @@ export default function App() {
       setIntegrations(data.integrations);
       setDailyRevenue(data.dailyRevenue);
       setMonthlySales(data.monthlySales);
+      if (Array.isArray(data.dailyHarvestLogs)) {
+        setDailyHarvestLogs(data.dailyHarvestLogs);
+        saveOfflineSnapshot('dailyHarvestLogs', data.dailyHarvestLogs);
+      }
       setCloudDigest(data.cloudVerification.digest);
 
       saveOfflineSnapshot('kumbungs', data.kumbungs);
@@ -767,6 +778,205 @@ export default function App() {
     }
   };
 
+  const handleSubmitDailyHarvest = useCallback(
+    async (
+      payload: SmartDailyHarvestSubmitPayload,
+    ): Promise<{ ok: boolean; message?: string; queuedOffline?: boolean }> => {
+      const node = kumbungs.find((k) => k.id === payload.kumbungId);
+      const metrics = computeHarvestMetrics({
+        gradeAKg: payload.gradeAKg,
+        gradeBKg: payload.gradeBKg,
+        rejectKg: payload.rejectKg,
+        unitPriceIdr: payload.unitPriceIdr,
+        gradeBFactor: payload.gradeBFactor,
+        baglogCount: payload.baglogCount,
+      });
+      const dateLabel = formatIsoToShortDate(payload.dateIso);
+
+      if (!isOnline) {
+        const q = enqueueOfflineMutation({
+          type: 'daily_harvest',
+          endpoint: '/api/harvest/daily',
+          method: 'POST',
+          payload: payload as unknown as Record<string, unknown>,
+        });
+        setOfflineQueueCount(q.length);
+
+        const offlineEntry: DailyHarvestLogEntry = {
+          id: `hrv-local-${Date.now()}`,
+          dateIso: payload.dateIso,
+          dateLabel,
+          session: payload.session,
+          kumbungId: payload.kumbungId,
+          kumbungName: node?.name || payload.kumbungId,
+          species: node?.species || 'Jamur',
+          inventoryItemId: payload.inventoryItemId,
+          grossKg: metrics.grossKg,
+          gradeAKg: Number(Math.max(0, payload.gradeAKg).toFixed(2)),
+          gradeBKg: Number(Math.max(0, payload.gradeBKg).toFixed(2)),
+          rejectKg: Number(Math.max(0, payload.rejectKg).toFixed(2)),
+          netSellableKg: metrics.netSellableKg,
+          unitPriceIdr: payload.unitPriceIdr,
+          gradeBFactor: payload.gradeBFactor,
+          totalValueIdr: metrics.totalValueIdr,
+          farmerShareIdr: metrics.farmerShareIdr,
+          coopMarginIdr: metrics.coopMarginIdr,
+          avgTempC: payload.avgTempC,
+          humidityPct: payload.humidityPct,
+          baglogCount: payload.baglogCount,
+          biologicalEfficiencyPct: metrics.biologicalEfficiencyPct,
+          qualityScore: metrics.qualityScore,
+          operatorName: payload.operatorName,
+          notes: payload.notes,
+          syncedInventory: payload.syncInventory,
+          syncedLedger: payload.syncLedger,
+          syncedBlockchain: payload.syncBlockchain,
+          createdAt: new Date().toISOString(),
+        };
+        setDailyHarvestLogs((prev) => {
+          const next = [offlineEntry, ...prev].slice(0, 60);
+          saveOfflineSnapshot('dailyHarvestLogs', next);
+          return next;
+        });
+        setDailyRevenue((prev) => {
+          const existing = prev.find((d) => d.date === dateLabel);
+          const next = existing
+            ? prev.map((d) =>
+                d.date === dateLabel
+                  ? {
+                      ...d,
+                      harvestKg: Number((d.harvestKg + metrics.netSellableKg).toFixed(1)),
+                      revenueIdr: d.revenueIdr + metrics.totalValueIdr,
+                      avgTempC: payload.avgTempC,
+                    }
+                  : d,
+              )
+            : [
+                ...prev.slice(-13),
+                {
+                  date: dateLabel,
+                  revenueIdr: metrics.totalValueIdr,
+                  harvestKg: metrics.netSellableKg,
+                  ordersCount: 0,
+                  avgTempC: payload.avgTempC,
+                },
+              ];
+          saveOfflineSnapshot('dailyRevenue', next);
+          return next;
+        });
+        if (payload.syncInventory && payload.inventoryItemId) {
+          setInventory((prev) => {
+            const next = prev.map((item) =>
+              item.id === payload.inventoryItemId
+                ? {
+                    ...item,
+                    stockKg: Number((item.stockKg + metrics.netSellableKg).toFixed(2)),
+                    updatedAt: new Date().toISOString(),
+                  }
+                : item,
+            );
+            saveOfflineSnapshot('inventory', next);
+            return next;
+          });
+        }
+        return { ok: true, queuedOffline: true };
+      }
+
+      try {
+        const res = await fetch('/api/harvest/daily', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+          return { ok: false, message: errBody.error || 'Gagal menyimpan catatan panen harian.' };
+        }
+        const data = (await res.json()) as {
+          entry: DailyHarvestLogEntry;
+          dailyRevenue: DailyRevenuePoint[];
+          inventoryItem: WarehouseItem | null;
+          ledgerEntry: CoopLedgerEntry | null;
+          blockchainEvent: BlockchainEvent | null;
+          notification: AlertNotification;
+        };
+
+        setDailyHarvestLogs((prev) => {
+          const next = [data.entry, ...prev].slice(0, 60);
+          saveOfflineSnapshot('dailyHarvestLogs', next);
+          return next;
+        });
+        setDailyRevenue(data.dailyRevenue);
+        saveOfflineSnapshot('dailyRevenue', data.dailyRevenue);
+
+        if (data.inventoryItem) {
+          const updatedItem = data.inventoryItem;
+          setInventory((prev) => {
+            const next = prev.map((item) => (item.id === updatedItem.id ? updatedItem : item));
+            saveOfflineSnapshot('inventory', next);
+            return next;
+          });
+        }
+        if (data.ledgerEntry) {
+          const createdLedger = data.ledgerEntry;
+          setCoopLedger((prev) => {
+            const next = [createdLedger, ...prev];
+            saveOfflineSnapshot('coopLedger', next);
+            return next;
+          });
+        }
+        if (data.blockchainEvent) {
+          const createdBlock = data.blockchainEvent;
+          setBlockchainEvents((prev) => {
+            const next = [...prev, createdBlock];
+            saveOfflineSnapshot('blockchainEvents', next);
+            return next;
+          });
+        }
+        if (data.notification) {
+          setNotifications((prev) => {
+            const next = [data.notification, ...prev];
+            saveOfflineSnapshot('notifications', next);
+            return next;
+          });
+          triggerPushNotification(data.notification.title, data.notification.message);
+        }
+        return { ok: true };
+      } catch {
+        return { ok: false, message: 'Koneksi ke server terputus. Coba lagi.' };
+      }
+    },
+    [isOnline, kumbungs, triggerPushNotification],
+  );
+
+  const handleDeleteDailyHarvestLog = useCallback(async (id: string) => {
+    const res = await fetch(`/api/harvest/daily/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        removedId: string;
+        dailyRevenue: DailyRevenuePoint[];
+        inventoryItem: WarehouseItem | null;
+      };
+      setDailyHarvestLogs((prev) => {
+        const next = prev.filter((item) => item.id !== data.removedId);
+        saveOfflineSnapshot('dailyHarvestLogs', next);
+        return next;
+      });
+      setDailyRevenue(data.dailyRevenue);
+      saveOfflineSnapshot('dailyRevenue', data.dailyRevenue);
+      if (data.inventoryItem) {
+        const updatedItem = data.inventoryItem;
+        setInventory((prev) => {
+          const next = prev.map((item) => (item.id === updatedItem.id ? updatedItem : item));
+          saveOfflineSnapshot('inventory', next);
+          return next;
+        });
+      }
+    }
+  }, []);
+
   const handleCheckout = async (payload: {
     warehouseId: string;
     customerId: string;
@@ -1202,11 +1412,14 @@ export default function App() {
                     inventory={inventory}
                     orders={orders}
                     ledger={coopLedger}
+                    dailyHarvestLogs={dailyHarvestLogs}
                     adminEmail={firebaseUser?.email || 'tamankuliner.islamicity@gmail.com'}
                     cloudDigest={cloudDigest}
                     iotWarnings={activeIotWarnings}
                     onNavigate={setActiveSection}
                     onActuateKumbung={(id, patch) => void handleActuateKumbung(id, patch)}
+                    onSubmitDailyHarvest={handleSubmitDailyHarvest}
+                    onDeleteDailyHarvestLog={handleDeleteDailyHarvestLog}
                     onScheduleAction={(title, message) => {
                       const entry: AlertNotification = {
                         id: `sched-${Date.now()}`,
